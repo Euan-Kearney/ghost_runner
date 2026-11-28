@@ -166,6 +166,9 @@ class WaypointTracker {
   /// Metres along the route.
   double metres = 0;
 
+  /// At the last waypoint, within [spacing] of the finish.
+  bool get finished => reached == waypoints.length - 1;
+
   void update(double lat, double lon) {
     // The closest waypoint within reach, counting the current one so standing still doesn't advance.
     var bestDistance = radius;
@@ -276,7 +279,6 @@ int dummyRunnerTick(
   return (t * 1000 / tick.inMilliseconds).round().clamp(0, routeLength - 1);
 }
 
-// VALIDATION(walk-to-start) begin: delete with the feature.
 /// Walking speed (m/s) of the simulated walk to the start.
 const walkingSpeed = 5;
 
@@ -294,5 +296,3 @@ List<double> walkToStartPoint(
     from[1] + (start[1] - from[1]) * f,
   ];
 }
-
-// VALIDATION(walk-to-start) end

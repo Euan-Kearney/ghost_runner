@@ -29,7 +29,6 @@ void main() {
     });
   });
 
-  // VALIDATION(walk-to-start): delete this group with the feature.
   group('walkToStartPoint', () {
     final from = [0.0, 0.0], start = [0.0, 10 * tenMetresLat]; // 100m north
     test('starts at the device location', () {
@@ -201,6 +200,17 @@ void main() {
         t.update(lat(m), 0);
       }
       expect(t.metres, closeTo(42, 0.1));
+    });
+    test('finished only once the last waypoint is reached', () {
+      final t = tracker();
+      for (var m = 0.0; m <= 90; m += 3) {
+        t.update(lat(m), 0);
+      }
+      expect(t.finished, isFalse);
+      for (var m = 93.0; m <= 100; m += 3) {
+        t.update(lat(m), 0);
+      }
+      expect(t.finished, isTrue);
     });
     test('standing still does not advance', () {
       final t = tracker()..update(lat(10), 0);

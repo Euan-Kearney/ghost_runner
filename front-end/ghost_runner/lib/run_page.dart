@@ -30,12 +30,11 @@ class RunPage extends StatefulWidget {
     super.key,
     required this.route,
     required this.dummy,
-    this.walkToStart = false, // VALIDATION(walk-to-start)
+    this.walkToStart = false,
   });
 
   final List<List<double>> route; // ghost positions, one per 50ms tick
   final bool dummy;
-  // VALIDATION(walk-to-start): dummy walks from the device's location to the start.
   final bool walkToStart;
 
   @override
@@ -57,7 +56,7 @@ class _RunPageState extends State<RunPage> {
       0; // runner's metres along the route as drawn, moving every tick
 
   Timer? _timer;
-  Timer? _walkTimer; // VALIDATION(walk-to-start)
+  Timer? _walkTimer;
   StreamSubscription<Position>? _gps;
   AudioSource? _footsteps,
       _breathing,
@@ -76,6 +75,8 @@ class _RunPageState extends State<RunPage> {
   int? _countdown; // seconds left before the start, null once running
   final _runTime = Stopwatch(); // run time, stopped while paused
   Duration _elapsed = Duration.zero;
+  Duration? _runnerTime; // set when the runner reaches the finish
+  late final _ghostTime = tick * widget.route.length;
   int _tickIndex = 0;
   String? _error, _finished;
 
@@ -140,11 +141,10 @@ class _RunPageState extends State<RunPage> {
     }
     if (!mounted || _finished != null) return; // left or stopped while loading
     setState(() => _waiting = true);
-    if (widget.walkToStart) await _walkToStart(); // VALIDATION(walk-to-start)
+    if (widget.walkToStart) await _walkToStart();
     if (_runnerLat != null) _fitStart();
   }
 
-  // VALIDATION(walk-to-start) begin: delete with the feature.
   /// Fakes a 1Hz GPS runner walking straight from the device's location to the start.
   Future<void> _walkToStart() async {
     try {
@@ -173,10 +173,8 @@ class _RunPageState extends State<RunPage> {
       if (mounted) setState(() => _error = '$e');
     }
   }
-  // VALIDATION(walk-to-start) end
 
   /// Dummy runs skip the start check: they run at a desk, nowhere near the route.
-  // VALIDATION(walk-to-start): remove `&& !widget.walkToStart` below.
   bool get _atStart =>
       (widget.dummy && !widget.walkToStart) ||
       (_runnerLat != null && atStart(_runnerLat!, _runnerLon!, widget.route));
@@ -198,7 +196,7 @@ class _RunPageState extends State<RunPage> {
   );
 
   void _ready() {
-    _walkTimer?.cancel(); // VALIDATION(walk-to-start)
+    _walkTimer?.cancel();
     setState(() {
       _waiting = false;
       _countdown = 5;
@@ -288,15 +286,23 @@ class _RunPageState extends State<RunPage> {
 
   void _onTick(Duration elapsed) {
     final route = widget.route;
-    final i = elapsed.inMilliseconds ~/ tick.inMilliseconds;
-    if (i >= route.length) return _stop('The ghost has finished!');
+    // The ghost waits at the finish, silent, until the runner gets there too.
+    final ghostDone = elapsed >= _ghostTime;
+    final i = min(
+      elapsed.inMilliseconds ~/ tick.inMilliseconds,
+      route.length - 1,
+    );
+    if (ghostDone) _stopGhostAudio();
     if (widget.dummy) _simulateRunner(elapsed);
 
     final lat = _runnerLat, lon = _runnerLon;
     if (lat != null && lon != null) {
       _tracker.update(lat, lon);
+      if (_tracker.finished) return _finish(elapsed);
       _runnerShown = _runnerGlide.update(_tracker.metres, elapsed);
       if (_tracker.reached >= 0) _follow();
+    }
+    if (lat != null && lon != null && !ghostDone) {
       final raw = _ghostAlong[i] - _tracker.metres;
       final prev = _gap;
       // Ease towards the new gap (~1s) so 1Hz GPS fixes don't make the sound jump.
@@ -359,12 +365,39 @@ class _RunPageState extends State<RunPage> {
     setState(() => _finished = message);
   }
 
+  /// The runner reached the finish: show both times.
+  void _finish(Duration elapsed) {
+    _teardown();
+    setState(() {
+      _elapsed = _runnerTime = elapsed;
+      _finished = elapsed < _ghostTime
+          ? 'YOU BEAT THE GHOST'
+          : 'THE GHOST WINS';
+    });
+  }
+
+  /// Back to the start check with the same route, so the run restarts once the runner is at the 🏁.
+  void _restart() => Navigator.pushReplacement(
+    context,
+    MaterialPageRoute(
+      builder: (_) => RunPage(
+        route: widget.route,
+        dummy: widget.dummy,
+        walkToStart: widget.walkToStart,
+      ),
+    ),
+  );
+
   void _teardown() {
     _timer?.cancel();
     _timer = null;
     _gps?.cancel();
     _gps = null;
-    _walkTimer?.cancel(); // VALIDATION(walk-to-start)
+    _walkTimer?.cancel();
+    _stopGhostAudio();
+  }
+
+  void _stopGhostAudio() {
     for (final handle in [_ghostHandle, _breathHandle, _heartHandle]) {
       if (handle != null) SoLoud.instance.stop(handle);
     }
@@ -396,7 +429,7 @@ class _RunPageState extends State<RunPage> {
                 children: [
                   Center(child: _clock()),
                   const Spacer(),
-                  _panel(),
+                  _runnerTime != null ? _results(_runnerTime!) : _panel(),
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -414,8 +447,14 @@ class _RunPageState extends State<RunPage> {
                               : 'PAUSE',
                           onPressed: started ? _togglePause : null,
                         ),
+                      if (_runnerTime != null)
+                        NeonButton(label: 'RESTART', onPressed: _restart),
                       NeonButton(
-                        label: over ? 'DONE' : 'STOP',
+                        label: _runnerTime != null
+                            ? 'FINISH'
+                            : over
+                            ? 'DONE'
+                            : 'STOP',
                         danger: !over,
                         onPressed: over
                             ? () => Navigator.pop(context)
@@ -534,7 +573,6 @@ class _RunPageState extends State<RunPage> {
     if (_error != null) {
       big = '!';
       small = _error!;
-      // VALIDATION(walk-to-start): remove `|| widget.walkToStart` below.
     } else if (_waiting && (!widget.dummy || widget.walkToStart)) {
       final lat = _runnerLat, lon = _runnerLon;
       if (lat == null || lon == null) {
@@ -544,6 +582,11 @@ class _RunPageState extends State<RunPage> {
         big = '${metresToStart(lat, lon, widget.route).round()} m';
         small = _atStart ? 'AT THE START' : 'GO TO THE 🏁 START';
       }
+    } else if (_elapsed >= _ghostTime) {
+      big = '${(_ghostAlong.last - _tracker.metres).round()} m';
+      small = !_runTime.isRunning && _finished == null
+          ? 'PAUSED'
+          : 'TO THE FINISH';
     } else if (gap == null) {
       big = '--';
       small = _countdown != null
@@ -556,14 +599,8 @@ class _RunPageState extends State<RunPage> {
           : (gap >= 0 ? 'GHOST AHEAD' : 'GHOST BEHIND');
     }
     final ahead = (gap ?? 0) >= 0;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: neon.withValues(alpha: 0.4)),
-      ),
-      child: Column(
+    return _card(
+      Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_finished != null) Text(_finished!, style: textTheme.titleMedium),
@@ -588,6 +625,51 @@ class _RunPageState extends State<RunPage> {
       ),
     );
   }
+
+  /// Results: both finish times (the ghost's is fixed by the route), with a trophy if the runner won.
+  Widget _results(Duration runner) {
+    final textTheme = Theme.of(context).textTheme;
+    return _card(
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          if (runner < _ghostTime)
+            const Text('🏆', style: TextStyle(fontSize: 64)),
+          Text(
+            _finished!,
+            style: textTheme.titleMedium?.copyWith(letterSpacing: 3),
+          ),
+          for (final (who, time) in [('YOU', runner), ('GHOST 👻', _ghostTime)])
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  who,
+                  style: textTheme.titleSmall?.copyWith(letterSpacing: 3),
+                ),
+                Text(
+                  formatDuration(time),
+                  style: neonText(36).copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(Widget child) => Container(
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.85),
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: neon.withValues(alpha: 0.4)),
+    ),
+    child: child,
+  );
 
   Widget _countdownOverlay(int? countdown) => IgnorePointer(
     ignoring: countdown == null, // let the map through once GO! shows

@@ -31,6 +31,7 @@ A running app where you race a "ghost": looping footstep audio placed in 3D spac
 7. Dummy run (desk testing, no GPS): `dummyRunnerTick` fakes a 1Hz GPS runner on the ghost's own route, trailing it by a lag swinging ±20s so they swap places every 75s (peak gap ~60m at 5:30/km: past the 50m breathing range, so footsteps alone are heard).
 8. Neck and neck: a looping heartbeat (`heartbeatVolume`), unpositioned and unmuffled, full when level with the ghost and fading out at 20m apart.
 9. `OvertakeDetector` plays `ghost_overtake`/`runner_overtake` when the gap changes sign, at most once per 5s (a pass that still holds after the cooldown is announced then).
+10. Finish: the run ends when the runner reaches the last waypoint (`WaypointTracker.finished`). If the ghost gets there first it waits at the finish, silent, and the panel shows metres to the finish. Results show both times (the ghost's is `tick × route.length`) and a 🏆 if the runner was faster; RESTART reopens the run page at the start check, FINISH goes home.
 ## Invariants to keep in sync
 
 - Tick length: `TICK_SECONDS` in `process_route.js` and `tick` in `main.dart` must match (50ms).
@@ -59,3 +60,4 @@ The app reads the server URL from `--dart-define=API_URL=...` (default `http://l
 - Keep it small: pure logic goes in `run_math.dart` / `process_route.js` with a test; widgets live in `main.dart` (home) and `run_page.dart` (run).
 - Known shortcuts are marked with `shortcut:` comments.
 - Write tests before writing code.
+- Open the app to inspect UI changes if necessary.

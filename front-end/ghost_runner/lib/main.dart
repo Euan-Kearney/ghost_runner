@@ -142,7 +142,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final _paceController = TextEditingController();
   bool _dummyRoute = false;
-  bool _walkToStart = false; // VALIDATION(walk-to-start)
+  bool _walkToStart = false;
   bool _adjustElevation = false;
 
   PlatformFile? _file;
@@ -250,7 +250,7 @@ class _HomePageState extends State<HomePage> {
         builder: (_) => RunPage(
           route: route,
           dummy: _dummyRoute,
-          walkToStart: _dummyRoute && _walkToStart, // VALIDATION(walk-to-start)
+          walkToStart: _dummyRoute && _walkToStart,
         ),
       ),
     );
@@ -372,7 +372,6 @@ class _HomePageState extends State<HomePage> {
                             onChanged: (v) => setState(() => _dummyRoute = v),
                           ),
                         ),
-                        // VALIDATION(walk-to-start) begin: delete with the feature.
                         const SizedBox(height: 16),
                         Card(
                           child: SwitchListTile(
@@ -394,7 +393,6 @@ class _HomePageState extends State<HomePage> {
                                 : null,
                           ),
                         ),
-                        // VALIDATION(walk-to-start) end
                         const SizedBox(height: 16),
                         Card(
                           child: SwitchListTile(
