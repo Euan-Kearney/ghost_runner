@@ -11,6 +11,7 @@ const {
   getPercentages,
   gradeFactor,
   hillSpeeds,
+  elevationGain,
   RouteError,
 } = require("./process_route");
 
@@ -192,6 +193,27 @@ describe("hillSpeeds", () => {
   });
 });
 
+describe("elevationGain", () => {
+  test("null without elevation on every point", () => {
+    expect(elevationGain([[0, 0, 5], [0, 10 * M]])).toBeNull();
+  });
+
+  test("flat is 0", () => expect(elevationGain(track(Array(21).fill(30)))).toBe(0));
+
+  test("counts the climb, not the descent", () => {
+    // 500m up 50m, then 500m down 50m: smoothing trims a little off the summit
+    const gain = elevationGain(track([...Array(51).keys(), ...Array.from({ length: 50 }, (_, i) => 49 - i)]));
+    expect(gain).toBeGreaterThan(40);
+    expect(gain).toBeLessThanOrEqual(50);
+  });
+
+  test("ignores single-point GPS elevation spikes", () => {
+    const ele = Array(21).fill(30);
+    ele[10] = 40;
+    expect(elevationGain(track(ele))).toBeLessThan(2); // unsmoothed: 10
+  });
+});
+
 describe("setSpeedRoute with per-segment speeds", () => {
   test("spends longer on slow segments", () => {
     const points = [[0, 0], [0, 100 * M], [0, 200 * M]];
@@ -213,6 +235,7 @@ describe("getRoute", () => {
     const flat = getRoute(HILL, "05:00").route;
     const hilly = getRoute(HILL, "05:00", true);
     expect(hilly.noElevation).toBeUndefined();
+    expect(hilly.elevationGain).toBeGreaterThan(40);
     expect(hilly.route.length).toBeCloseTo(flat.length, -1);
     const top = (r) => r.findIndex((p) => p[1] >= 500 * M);
     expect(top(hilly.route)).toBeGreaterThan(top(flat) * 1.1);
@@ -222,6 +245,7 @@ describe("getRoute", () => {
     const file = writeGpx([0, 1, 2, 3, 4].map((i) => [0, i * 0.001]));
     const result = getRoute(file, "05:00", true);
     expect(result.noElevation).toBe(true);
+    expect(result.elevationGain).toBeUndefined();
     expect(result.route).toEqual(getRoute(file, "05:00").route);
   });
 

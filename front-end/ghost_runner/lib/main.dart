@@ -150,6 +150,7 @@ class _HomePageState extends State<HomePage> {
   List<List<double>>? _route; // ghost positions, one per 50ms tick
   String? _loadedKey; // _routeKey the current route was built with
   bool _noElevation = false; // the GPX has no (or incomplete) elevation
+  num? _elevationGain; // metres climbed, null without elevation
   bool _noTimestamps =
       false; // the GPX has no timestamps, so a pace is required
   bool _paceError =
@@ -209,6 +210,7 @@ class _HomePageState extends State<HomePage> {
     List<List<double>>? route;
     var noElevation = false;
     var noTimestamps = false;
+    num? elevationGain;
     try {
       final response = await http.Response.fromStream(await request.send());
       final body = jsonDecode(response.body) as Map<String, dynamic>;
@@ -217,6 +219,7 @@ class _HomePageState extends State<HomePage> {
         if (body['route'] case final List r) route = toPoints(r);
         noElevation = body['noElevation'] == true;
         noTimestamps = body['noTimestamps'] == true;
+        elevationGain = body['elevationGain'] as num?;
       } else {
         error =
             body['error'] as String? ??
@@ -233,6 +236,7 @@ class _HomePageState extends State<HomePage> {
       _route = route;
       _noElevation = noElevation;
       _noTimestamps = noTimestamps;
+      _elevationGain = elevationGain;
       if (route != null) _loadedKey = key;
     });
   }
@@ -251,6 +255,7 @@ class _HomePageState extends State<HomePage> {
       MaterialPageRoute(
         builder: (_) => RunPage(
           route: route,
+          elevationGain: _elevationGain,
           dummy: _dummyRoute,
           walkToStart: _dummyRoute && _walkToStart,
         ),

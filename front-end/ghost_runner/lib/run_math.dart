@@ -65,6 +65,11 @@ double bearing(double lat1, double lon1, double lat2, double lon2) {
 bool isValidPace(String pace) =>
     RegExp(r'^(\d{1,2}:[0-5]\d)?$').hasMatch(pace.trim());
 
+/// Average time per kilometre to cover [metres] in [time]; null if [metres] is 0.
+Duration? pacePerKm(Duration time, double metres) => metres > 0
+    ? Duration(milliseconds: (time.inMilliseconds * 1000 / metres).round())
+    : null;
+
 /// Converts a JSON route (`[[lon, lat], ...]`) to doubles.
 List<List<double>> toPoints(List<dynamic> raw) => [
   for (final point in raw)

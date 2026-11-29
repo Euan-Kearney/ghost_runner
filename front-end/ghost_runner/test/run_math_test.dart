@@ -381,4 +381,21 @@ void main() {
       expect(glide.update(20, ms(1750)), 12.5);
     });
   });
+
+  group('pacePerKm', () {
+    test('time per kilometre', () {
+      expect(
+        pacePerKm(const Duration(minutes: 11), 2000),
+        const Duration(minutes: 5, seconds: 30),
+      );
+      expect(
+        pacePerKm(const Duration(minutes: 3), 500),
+        const Duration(minutes: 6),
+      );
+    });
+
+    test('null for a route with no length', () {
+      expect(pacePerKm(const Duration(minutes: 1), 0), isNull);
+    });
+  });
 }

@@ -24,18 +24,23 @@ LocationSettings runLocationSettings() =>
       )
     : const LocationSettings(accuracy: LocationAccuracy.best);
 
-/// The run itself: a start check (walk to the 🏁, press Ready), a 5s countdown, then the ghost's sound and both runners on a map.
+/// The run itself: a route preview, a start check (walk to the 🏁, press Ready), a 5s countdown, then the ghost's sound and both runners on a map.
 class RunPage extends StatefulWidget {
   const RunPage({
     super.key,
     required this.route,
     required this.dummy,
+    this.elevationGain,
     this.walkToStart = false,
+    this.preview = true,
   });
 
   final List<List<double>> route; // ghost positions, one per 50ms tick
   final bool dummy;
   final bool walkToStart;
+  final num?
+  elevationGain; // metres climbed, null when the GPX has no elevation
+  final bool preview; // start on the route preview (Retry skips it)
 
   @override
   State<RunPage> createState() => _RunPageState();
@@ -70,6 +75,8 @@ class _RunPageState extends State<RunPage> {
   late int _side = _random.nextBool()
       ? 1
       : -1; // ear the ghost passes: 1 right, -1 left
+  late bool _previewing =
+      widget.preview; // showing the whole route, before the start check
   bool _waiting =
       false; // loaded, waiting for the runner to reach the start and press Ready
   int? _countdown; // seconds left before the start, null once running
@@ -83,7 +90,7 @@ class _RunPageState extends State<RunPage> {
   @override
   void initState() {
     super.initState();
-    _prepare();
+    if (!_previewing) _prepare();
   }
 
   @override
@@ -143,7 +150,18 @@ class _RunPageState extends State<RunPage> {
     if (!mounted || _finished != null) return; // left or stopped while loading
     setState(() => _waiting = true);
     if (widget.walkToStart) await _walkToStart();
-    if (_runnerLat != null) _fitStart();
+    if (_runnerLat != null) {
+      _fitStart();
+    } else {
+      // Off the whole-route view, onto the start (a GPS fix refits to both).
+      _mapController.move(_latLng(widget.route.first), 17);
+    }
+  }
+
+  /// Preview accepted: on to the start check.
+  void _next() {
+    setState(() => _previewing = false);
+    _prepare();
   }
 
   /// Fakes a 1Hz GPS runner walking straight from the device's location to the start.
@@ -187,11 +205,11 @@ class _RunPageState extends State<RunPage> {
         LatLng(_runnerLat!, _runnerLon!),
       ],
       padding: const EdgeInsets.fromLTRB(
-        60,
-        120,
-        60,
-        380,
-      ), // clear of clock and panel
+        48,
+        90,
+        48,
+        350,
+      ), // clear of clock, panel and buttons
       maxZoom: 17,
     ),
   );
@@ -350,7 +368,10 @@ class _RunPageState extends State<RunPage> {
   void _follow() => _mapController.move(
     _latLng(pointAt(_waypoints, _runnerShown)),
     _mapController.camera.zoom,
-    offset: const Offset(0, -130), // panel covers the bottom ~360px
+    offset: const Offset(
+      0,
+      -130,
+    ), // centred above the panel and buttons (bottom ~260px)
   );
 
   /// Dummy run: a fake runner on the ghost's route, swapping places with it every 75s.
@@ -412,7 +433,9 @@ class _RunPageState extends State<RunPage> {
       builder: (_) => RunPage(
         route: widget.route,
         dummy: widget.dummy,
+        elevationGain: widget.elevationGain,
         walkToStart: widget.walkToStart,
+        preview: false,
       ),
     ),
   );
@@ -448,7 +471,7 @@ class _RunPageState extends State<RunPage> {
           Positioned.fill(child: _map()),
           // Under the controls so Pause/Stop stay visible during the countdown.
           if (countdown != null ||
-              (_elapsed.inSeconds < 1 && !over && !_waiting))
+              (_elapsed.inSeconds < 1 && !over && !_waiting && !_previewing))
             Positioned.fill(child: _countdownOverlay(countdown)),
           SafeArea(
             child: Padding(
@@ -456,42 +479,56 @@ class _RunPageState extends State<RunPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(child: _clock()),
+                  if (!_previewing) Center(child: _clock()),
                   const Spacer(),
-                  _runnerTime != null ? _results(_runnerTime!) : _panel(),
+                  _runnerTime != null
+                      ? _results(_runnerTime!)
+                      : _previewing
+                      ? _preview()
+                      : countdown != null
+                      ? const SizedBox.shrink() // hidden under the countdown
+                      : _panel(),
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     spacing: 24,
-                    children: [
-                      if (_waiting && !over)
-                        NeonButton(
-                          label: 'Ready',
-                          onPressed: _atStart ? _ready : null,
-                        ),
-                      if (shown)
-                        NeonButton(
-                          label: started && !_runTime.isRunning
-                              ? 'Go'
-                              : 'Pause',
-                          onPressed: started ? _togglePause : null,
-                        ),
-                      if (_runnerTime != null)
-                        NeonButton(label: 'Retry', onPressed: _restart),
-                      NeonButton(
-                        label: _runnerTime != null
-                            ? 'Finish'
-                            : over
-                            ? 'Done'
-                            : 'Stop',
-                        danger: !over,
-                        onPressed: over
-                            ? () => Navigator.pop(context)
-                            : started || _waiting || countdown != null
-                            ? _confirmStop
-                            : null,
-                      ),
-                    ],
+                    children: _previewing
+                        ? [
+                            NeonButton(
+                              label: 'Back',
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                            NeonButton(label: 'Next', onPressed: _next),
+                          ]
+                        : [
+                            if (_waiting && !over)
+                              NeonButton(
+                                label: 'Ready',
+                                onPressed: _atStart ? _ready : null,
+                              ),
+                            if (shown)
+                              NeonButton(
+                                label: started && !_runTime.isRunning
+                                    ? 'Go'
+                                    : 'Pause',
+                                onPressed: started ? _togglePause : null,
+                              ),
+                            if (_runnerTime != null)
+                              NeonButton(label: 'Retry', onPressed: _restart),
+                            NeonButton(
+                              label: _runnerTime != null
+                                  ? 'Finish'
+                                  : over
+                                  ? 'Done'
+                                  : 'Stop',
+                              danger: !over,
+                              onPressed: over
+                                  ? () => Navigator.pop(context)
+                                  : started || _waiting || countdown != null
+                                  ? _confirmStop
+                                  : null,
+                            ),
+                          ],
                   ),
                   const SizedBox(height: 8),
                   const Text(
@@ -518,9 +555,17 @@ class _RunPageState extends State<RunPage> {
       mapController: _mapController,
       options: MapOptions(
         backgroundColor: Colors.black,
-        // Start of the route until the runner reaches it, then _follow takes over.
-        initialCenter: line.first,
-        initialZoom: 17,
+        // The whole route for the preview; _prepare then moves to the start, and _follow takes over once running.
+        initialCameraFit: CameraFit.coordinates(
+          coordinates: line,
+          padding: const EdgeInsets.fromLTRB(
+            32,
+            40,
+            32,
+            400,
+          ), // clear of the panel and buttons
+          maxZoom: 17,
+        ),
       ),
       children: [
         // Esri Dark Gray Canvas: plain streets, no points of interest, plus a layer of just street names.
@@ -550,7 +595,7 @@ class _RunPageState extends State<RunPage> {
             _marker(widget.route.last, '🏆', 'Finish', size: 44),
             // Over the finish, which shares its spot on a loop; 🏁 reads as finish too.
             _marker(widget.route.first, '🏁', 'Start', size: 44),
-            if (!_waiting)
+            if (!_waiting && !_previewing)
               _marker(ghost, '👻', 'Ghost'), // it'd sit on the flag
             if (runner != null) _marker(runner, '👟', 'You'),
             // Before the run the runner isn't on the route yet: show the raw GPS fix.
@@ -626,7 +671,7 @@ class _RunPageState extends State<RunPage> {
           : 'TO THE FINISH';
     } else if (gap == null) {
       // Blank (same height) until there's a gap to show, except a real run with no fix yet.
-      final noFix = _countdown == null && !_waiting && !widget.dummy;
+      final noFix = !_waiting && !widget.dummy;
       big = noFix ? '--' : '';
       small = _waiting ? 'Press Ready' : (noFix ? 'Waiting for GPS…' : '');
     } else {
@@ -645,7 +690,7 @@ class _RunPageState extends State<RunPage> {
           if (_finished != null) Text(_finished!, style: _titleStyle),
           Text(
             big,
-            style: neonText(64).copyWith(
+            style: neonText(44).copyWith(
               color: color,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
@@ -660,6 +705,55 @@ class _RunPageState extends State<RunPage> {
                   : Colors.white70,
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// Route preview: distance, climb and the ghost's time and pace, before heading to the start.
+  Widget _preview() {
+    final metres = _ghostAlong.last;
+    final gain = widget.elevationGain;
+    final pace = pacePerKm(_ghostTime, metres);
+    final stats = [
+      ('DISTANCE', '${(metres / 1000).toStringAsFixed(2)} km'),
+      ('ELEVATION GAIN', gain == null ? '--' : '${gain.round()} m'),
+      ('GHOST TIME', formatDuration(_ghostTime)),
+      ('GHOST PACE', pace == null ? '--' : '${formatDuration(pace)} /km'),
+    ];
+    final labelStyle = Theme.of(
+      context,
+    ).textTheme.labelMedium?.copyWith(letterSpacing: 2, color: Colors.white70);
+    return _card(
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          Text('ROUTE PREVIEW', style: _titleStyle),
+          for (final row in [stats.sublist(0, 2), stats.sublist(2)])
+            Row(
+              children: [
+                for (final (label, value) in row)
+                  Expanded(
+                    child: Column(
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            value,
+                            style: neonText(22).copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Text(label, style: labelStyle),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -701,7 +795,7 @@ class _RunPageState extends State<RunPage> {
       Theme.of(context).textTheme.titleMedium?.copyWith(letterSpacing: 3);
 
   Widget _card(Widget child, {Color color = neon}) => Container(
-    padding: const EdgeInsets.all(20),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     decoration: BoxDecoration(
       color: Colors.black.withValues(alpha: 0.85),
       borderRadius: BorderRadius.circular(24),

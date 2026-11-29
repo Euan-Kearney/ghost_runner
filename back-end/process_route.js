@@ -12,8 +12,9 @@ class RouteError extends Error {}
  * @param filepath - The filepath containing the gpx file (track, route or waypoints).
  * @param pace - The desired pace ("mm:ss" per km). "00:00" (or empty) uses the original run's pace.
  * @param elevation - With a set pace: slow down uphill and speed up downhill, same average pace.
- * @returns {{route: number[][] | null, noElevation?: true, noTimestamps?: true}} [longitude, latitude]
- *   positions. `noElevation` / `noTimestamps` say what the GPX lacks (whatever was asked for);
+ * @returns {{route: number[][] | null, elevationGain?: number, noElevation?: true, noTimestamps?: true}}
+ *   [longitude, latitude] positions, and the metres climbed when every point has elevation.
+ *   `noElevation` / `noTimestamps` say what the GPX lacks (whatever was asked for);
  *   `route` is null at the original pace when there are no timestamps (a pace is needed).
  */
 function getRoute(filepath, pace = "00:00", elevation = false) {
@@ -22,8 +23,9 @@ function getRoute(filepath, pace = "00:00", elevation = false) {
     throw new RouteError("GPX route must contain at least 5 points");
   }
   const seconds = secondsPassed(times, points.length);
+  const gain = elevationGain(points);
   const flags = {
-    ...(!points.every((p) => Number.isFinite(p[2])) && { noElevation: true }),
+    ...(gain === null ? { noElevation: true } : { elevationGain: Math.round(gain) }),
     ...(!seconds && { noTimestamps: true }),
   };
 
@@ -235,6 +237,32 @@ function gradeFactor(grade) {
  */
 function hillSpeeds(points, speed) {
   if (!points.every((p) => Number.isFinite(p[2]))) return null;
+  const { along, ele } = smoothElevation(points);
+
+  const factors = [];
+  let weighted = 0; // sum of distance * factor
+  for (let i = 1; i < points.length; i++) {
+    const d = along[i] - along[i - 1];
+    const f = d > 0 ? gradeFactor((ele[i] - ele[i - 1]) / d) : 1;
+    factors.push(f);
+    weighted += d * f;
+  }
+  // Scale so the total time is still distance / speed.
+  const total = along[along.length - 1];
+  return factors.map((f) => (speed * weighted) / (total * f));
+}
+
+/** Metres climbed over the route (smoothed like hillSpeeds), or null if any point has no elevation. */
+function elevationGain(points) {
+  if (!points.every((p) => Number.isFinite(p[2]))) return null;
+  const { ele } = smoothElevation(points);
+  let gain = 0;
+  for (let i = 1; i < ele.length; i++) gain += Math.max(0, ele[i] - ele[i - 1]);
+  return gain;
+}
+
+/** Distance along the route and smoothed elevation at each point (every point must have elevation). */
+function smoothElevation(points) {
   const along = [0];
   for (let i = 1; i < points.length; i++) {
     along.push(along[i - 1] + distance(points[i - 1], points[i]));
@@ -249,18 +277,7 @@ function hillSpeeds(points, speed) {
     while (along[lo] < s - 50) sum -= points[lo++][2];
     return sum / (hi - lo);
   });
-
-  const factors = [];
-  let weighted = 0; // sum of distance * factor
-  for (let i = 1; i < points.length; i++) {
-    const d = along[i] - along[i - 1];
-    const f = d > 0 ? gradeFactor((ele[i] - ele[i - 1]) / d) : 1;
-    factors.push(f);
-    weighted += d * f;
-  }
-  // Scale so the total time is still distance / speed.
-  const total = along[along.length - 1];
-  return factors.map((f) => (speed * weighted) / (total * f));
+  return { along, ele };
 }
 
 /**
@@ -298,5 +315,6 @@ module.exports = {
   getPercentages,
   gradeFactor,
   hillSpeeds,
+  elevationGain,
   RouteError,
 };
