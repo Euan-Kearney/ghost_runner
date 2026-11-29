@@ -148,6 +148,18 @@ List<double> pointAt(
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
+/// [waypoints] split [metres] along into the stretch covered and the stretch
+/// to go, both including the point at [metres] so the two lines meet.
+(List<List<double>>, List<List<double>>) splitAt(
+  List<List<double>> waypoints,
+  double metres, {
+  double spacing = waypointSpacing,
+}) {
+  final at = pointAt(waypoints, metres, spacing: spacing);
+  final i = (metres / spacing).clamp(0.0, waypoints.length - 1.0).floor() + 1;
+  return ([...waypoints.take(i), at], [at, ...waypoints.skip(i)]);
+}
+
 /// Tracks how far along the route the runner is. A waypoint only counts once the
 /// one before it has, except up to [maxMissed] in a row may be skipped for GPS
 /// dropouts, so shortcuts and later laps over the same path don't count.

@@ -584,6 +584,7 @@ class _RunPageState extends State<RunPage> {
     final runner = _tracker.reached < 0
         ? null
         : pointAt(_waypoints, _runnerShown);
+    final (covered, toGo) = splitAt(_waypoints, _runnerShown);
     return FlutterMap(
       mapController: _mapController,
       options: MapOptions(
@@ -614,8 +615,20 @@ class _RunPageState extends State<RunPage> {
           ),
         PolylineLayer(
           polylines: [
+            if (runner != null)
+              Polyline(
+                points: [for (final p in covered) _latLng(p)],
+                strokeWidth: 4,
+                color: Colors
+                    .grey
+                    .shade300, // light enough to stand out from the gray roads
+                borderStrokeWidth: 2,
+                borderColor: Colors.black54,
+              ),
             Polyline(
-              points: line,
+              points: runner == null
+                  ? line
+                  : [for (final p in toGo) _latLng(p)],
               strokeWidth: 4,
               color: neon,
               borderStrokeWidth: 6,
@@ -705,8 +718,8 @@ class _RunPageState extends State<RunPage> {
     } else if (gap == null) {
       // Blank (same height) until there's a gap to show, except a real run with no fix yet.
       final noFix = !_waiting && !widget.dummy;
-      big = noFix ? '--' : '';
-      small = _waiting ? 'Press Ready' : (noFix ? 'Waiting for GPS…' : '');
+      big = _waiting ? 'Ready Up' : (noFix ? '--' : '');
+      small = noFix ? 'Waiting for GPS…' : '';
     } else {
       big = '${gap.abs().round()} m';
       small = !_runTime.isRunning && _finished == null
@@ -715,28 +728,34 @@ class _RunPageState extends State<RunPage> {
     }
     // Green while the runner leads, red while the ghost does.
     final color = (gap ?? 0) > 0 ? Theme.of(context).colorScheme.error : neon;
+    final bigStyle = neonText(44).copyWith(
+      color: color,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    // A big line with nothing under it (Ready Up) is centred over the whole panel, which keeps its usual height.
+    final lone = small.isEmpty && big.isNotEmpty;
     return _card(
       color: color,
-      Column(
-        mainAxisSize: MainAxisSize.min,
+      Stack(
+        alignment: Alignment.center,
         children: [
-          if (_finished != null) Text(_finished!, style: _titleStyle),
-          Text(
-            big,
-            style: neonText(44).copyWith(
-              color: color,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_finished != null) Text(_finished!, style: _titleStyle),
+              Text(lone ? '' : big, style: bigStyle),
+              Text(
+                small,
+                textAlign: TextAlign.center,
+                style: textTheme.titleSmall?.copyWith(
+                  color: _error != null
+                      ? Theme.of(context).colorScheme.error
+                      : Colors.white70,
+                ),
+              ),
+            ],
           ),
-          Text(
-            small,
-            textAlign: TextAlign.center,
-            style: textTheme.titleSmall?.copyWith(
-              color: _error != null
-                  ? Theme.of(context).colorScheme.error
-                  : Colors.white70,
-            ),
-          ),
+          if (lone) Text(big, style: bigStyle),
         ],
       ),
     );

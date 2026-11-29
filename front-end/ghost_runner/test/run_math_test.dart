@@ -358,6 +358,40 @@ void main() {
     });
   });
 
+  group('splitAt', () {
+    final points = [
+      [0.0, 0.0],
+      [0.0, 1.0],
+      [0.0, 2.0],
+    ];
+
+    test(
+      'splits the route at a point between waypoints, shared by both halves',
+      () {
+        final (done, toGo) = splitAt(points, 7.5);
+        expect(done, [
+          [0.0, 0.0],
+          [0.0, 1.0],
+          [0.0, 1.5],
+        ]);
+        expect(toGo, [
+          [0.0, 1.5],
+          [0.0, 2.0],
+        ]);
+      },
+    );
+
+    test('at the start and finish', () {
+      expect(splitAt(points, 0).$1, [
+        [0.0, 0.0],
+        [0.0, 0.0],
+      ]);
+      expect(splitAt(points, 50).$2, [
+        [0.0, 2.0],
+      ]);
+    });
+  });
+
   group('Glide', () {
     Duration ms(int n) => Duration(milliseconds: n);
 
