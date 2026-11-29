@@ -269,6 +269,63 @@ class OvertakeDetector {
   }
 }
 
+/// Seconds into the ghost's run when it first reached [metres] along the route
+/// ([ghostAlong] from [distanceAlong], one point per [tick]); its finish time past the end.
+double ghostSecondsAt(List<double> ghostAlong, double metres, Duration tick) {
+  var lo = 0,
+      hi = ghostAlong.length; // binary search: first point at or past metres
+  while (lo < hi) {
+    final mid = (lo + hi) ~/ 2;
+    ghostAlong[mid] < metres ? lo = mid + 1 : hi = mid;
+  }
+  return lo * tick.inMilliseconds / 1000;
+}
+
+/// The race split every [spacing] metres to the end of the route, from the runner's
+/// `(seconds, metres along)` [samples] (the last at the finish). For each split,
+/// `(metres, lead, yourPace, ghostPace)`: how many seconds ahead of the ghost the
+/// runner was at its end (negative = behind), and each one's time per km over it.
+List<(double, double, Duration, Duration)> splits(
+  List<(double, double)> samples,
+  List<double> ghostAlong,
+  Duration tick, {
+  double spacing = 200,
+}) {
+  if (samples.isEmpty) return [];
+  final rows = <(double, double, Duration, Duration)>[];
+  Duration perKm(double seconds, double metres) =>
+      Duration(milliseconds: (seconds / metres * 1e6).round());
+  var i = 0;
+  var from = 0.0, fromT = 0.0, fromGhost = 0.0; // the start, together
+  while (from < ghostAlong.last) {
+    final to = min(from + spacing, ghostAlong.last);
+    while (i < samples.length && samples[i].$2 < to) {
+      i++;
+    }
+    // When the runner reached `to`, between the samples either side of it; past the
+    // last sample (the finish, up to a waypoint short of the end) counts as there.
+    final double t;
+    if (i == samples.length) {
+      t = samples.last.$1;
+    } else {
+      final (t0, m0) = i > 0 ? samples[i - 1] : (0.0, 0.0);
+      final (t1, m1) = samples[i];
+      t = m1 <= m0 ? t1 : t0 + (to - m0) / (m1 - m0) * (t1 - t0);
+    }
+    final ghost = ghostSecondsAt(ghostAlong, to, tick);
+    rows.add((
+      to,
+      ghost - t,
+      perKm(t - fromT, to - from),
+      perKm(ghost - fromGhost, to - from),
+    ));
+    from = to;
+    fromT = t;
+    fromGhost = ghost;
+  }
+  return rows;
+}
+
 /// Dummy run (desk testing): the tick of the ghost's route the simulated runner is
 /// at after [seconds] (whole seconds, like a 1Hz GPS fix). It trails the ghost by a
 /// lag swinging between ±[maxLag] seconds, so they swap places every [cycle] seconds,

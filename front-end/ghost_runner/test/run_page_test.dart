@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_runner/main.dart';
 import 'package:ghost_runner/run_page.dart';
 
 void main() {
@@ -52,5 +53,95 @@ void main() {
     await pumpPhone(tester, RunPage(route: route, dummy: true, preview: false));
     expect(find.text('Route preview'), findsNothing);
     expect(find.text('Done'), findsOneWidget);
+  });
+
+  group('ResultsPage', () {
+    // ~500m, a 50s ghost; splits at 0.2km, 0.4km and the finish.
+    final long = [
+      for (var i = 0; i < 1000; i++) [0.0, i * 0.0000045],
+    ];
+    // A runner at constant speed, sampled once a second, finishing in [time].
+    Widget results(Duration time) => ResultsPage(
+      key: ValueKey(time), // a fresh page each pump, not the last one's state
+      run: RunPage(route: long, dummy: true),
+      time: time,
+      samples: [
+        for (var t = 0; t <= time.inSeconds; t++)
+          (t.toDouble(), 499.88 * t / time.inSeconds),
+      ],
+      ghostOvertakes: 1,
+      runnerOvertakes: 2,
+    );
+    Color? colorOf(WidgetTester tester, String text) =>
+        tester.widget<Text>(find.text(text)).style?.color;
+
+    testWidgets('shows the margin, paces, distance and overtakes', (
+      tester,
+    ) async {
+      await pumpPhone(tester, results(const Duration(seconds: 40)));
+      final red = Theme.of(
+        tester.element(find.byType(ResultsPage)),
+      ).colorScheme.error;
+
+      expect(find.text('🏆'), findsOneWidget);
+      expect(find.text('You beat the ghost by 00:10'), findsOneWidget);
+      expect(find.text('0.50 km'), findsOneWidget);
+      expect(find.text('2 / 1'), findsOneWidget);
+      expect(colorOf(tester, '00:40'), neon); // your time
+      expect(colorOf(tester, '01:20 /km'), neon); // your pace
+      expect(colorOf(tester, '2 / 1'), neon);
+      expect(tester.takeException(), isNull);
+
+      await pumpPhone(tester, results(const Duration(seconds: 60)));
+      expect(find.text('The ghost won by 00:10'), findsOneWidget);
+      expect(colorOf(tester, '01:00'), red);
+      expect(find.text('🏆'), findsNothing);
+    });
+
+    testWidgets('a table of splits, toggled between gap and pace', (
+      tester,
+    ) async {
+      await pumpPhone(tester, results(const Duration(seconds: 40)));
+      expect(find.text('Lead (s)'), findsOneWidget);
+      for (final (split, lead) in [
+        ('0.2 km', '+4'),
+        ('0.4 km', '+8'),
+        ('Finish', '+10'),
+      ]) {
+        expect(
+          find.descendant(of: find.byType(Table), matching: find.text(split)),
+          findsOneWidget,
+        );
+        expect(colorOf(tester, lead), neon);
+      }
+
+      await tester.tap(find.text('Pace'));
+      await tester.pump();
+      expect(find.text('You /km'), findsOneWidget);
+      expect(find.text('Ghost /km'), findsOneWidget);
+      // You: 80s/km each split, faster than the ghost's ~100s/km.
+      expect(find.text('01:20'), findsNWidgets(3));
+      for (final t in tester.widgetList<Text>(find.text('01:20'))) {
+        expect(t.style?.color, neon);
+      }
+      expect(
+        tester.widget<Text>(find.text('01:40').first).style?.color,
+        Colors.white,
+      );
+      expect(tester.takeException(), isNull);
+
+      await pumpPhone(tester, results(const Duration(seconds: 60)));
+      final red = Theme.of(
+        tester.element(find.byType(ResultsPage)),
+      ).colorScheme.error;
+      for (final lead in ['-4', '-8', '-10']) {
+        expect(colorOf(tester, lead), red);
+      }
+      await tester.tap(find.text('Pace'));
+      await tester.pump();
+      // You: 120s/km, slower than the ghost.
+      expect(find.text('02:00'), findsNWidgets(3));
+      expect(tester.widget<Text>(find.text('02:00').first).style?.color, red);
+    });
   });
 }

@@ -398,4 +398,76 @@ void main() {
       expect(pacePerKm(const Duration(minutes: 1), 0), isNull);
     });
   });
+
+  // A ghost at 1 m/s, one point per 1s tick: 1000s/km.
+  const second = Duration(seconds: 1);
+  final ghostAlong = [for (var i = 0; i <= 100; i++) i.toDouble()];
+
+  group('ghostSecondsAt', () {
+    test('when the ghost first reached a spot', () {
+      expect(ghostSecondsAt(ghostAlong, 2, second), 2);
+      expect(ghostSecondsAt(ghostAlong, 2.5, second), 3);
+      expect(
+        ghostSecondsAt([0, 1, 1, 1, 2], 1, second),
+        1,
+      ); // ghost paused there
+    });
+
+    test('past the end is when the ghost finished', () {
+      expect(ghostSecondsAt(ghostAlong, 500, second), 101);
+      expect(ghostSecondsAt(ghostAlong, -3, second), 0);
+    });
+  });
+
+  group('splits', () {
+    test('lead at the end of each split, and both paces over it', () {
+      // Runner at 2 m/s, finishing the 100m at 50s.
+      final samples = [for (var t = 0; t <= 50; t++) (t.toDouble(), 2.0 * t)];
+      final rows = splits(samples, ghostAlong, second, spacing: 50);
+      expect(rows.length, 2);
+      expect(rows[0].$1, 50);
+      expect(rows[0].$2, 25); // ghost there at 50s, runner at 25s
+      expect(rows[0].$3, const Duration(seconds: 500)); // 25s for 50m
+      expect(rows[0].$4, const Duration(seconds: 1000)); // 50s for 50m
+      expect(rows[1].$1, 100);
+      expect(rows[1].$2, 50);
+      expect(rows[1].$3, const Duration(seconds: 500));
+      expect(rows[1].$4, const Duration(seconds: 1000));
+    });
+
+    test('interpolates between samples and ends with a short split', () {
+      final along = [for (var i = 0; i <= 120; i++) i.toDouble()];
+      final rows = splits(
+        [(0, 0), (40, 100), (60, 120)],
+        along,
+        second,
+        spacing: 50,
+      );
+      expect([for (final r in rows) r.$1], [50, 100, 120]);
+      expect(rows[0].$2, 30); // runner reached 50m at 20s
+      expect(rows[2].$2, closeTo(60, 1e-9));
+      expect(rows[0].$3, const Duration(seconds: 400)); // 20s for 50m
+      expect(rows[2].$3, const Duration(seconds: 1000)); // 20s for 20m
+      expect(rows[2].$4, const Duration(seconds: 1000));
+    });
+
+    test('finishing short of the route end counts as reaching it', () {
+      // The tracker finishes at the last waypoint, up to 5m before the end.
+      final samples = [for (var t = 0; t <= 49; t++) (t.toDouble(), 2.0 * t)];
+      final rows = splits(samples, ghostAlong, second, spacing: 50);
+      expect(rows.last.$1, 100);
+      expect(rows.last.$2, 51); // ghost at 100s, runner finished at 49s
+    });
+
+    test('negative lead when slower', () {
+      final samples = [for (var t = 0; t <= 200; t++) (t.toDouble(), t / 2)];
+      final rows = splits(samples, ghostAlong, second, spacing: 50);
+      expect(rows[0].$2, -50);
+      expect(rows[0].$3, const Duration(seconds: 2000));
+    });
+
+    test('none without samples', () {
+      expect(splits([], ghostAlong, second), isEmpty);
+    });
+  });
 }

@@ -82,7 +82,9 @@ class _RunPageState extends State<RunPage> {
   int? _countdown; // seconds left before the start, null once running
   final _runTime = Stopwatch(); // run time, stopped while paused
   Duration _elapsed = Duration.zero;
-  Duration? _runnerTime; // set when the runner reaches the finish
+  // (seconds, metres along) about once a second, for the results.
+  final _samples = <(double, double)>[];
+  int _ghostPasses = 0, _runnerPasses = 0;
   late final _ghostTime = tick * widget.route.length;
   int _tickIndex = 0;
   String? _error, _finished;
@@ -303,7 +305,20 @@ class _RunPageState extends State<RunPage> {
     setState(() {});
   }
 
-  void _onTick(Duration elapsed) {
+  /// Dummy runs only: races the rest of the run instantly and silently, then shows the results.
+  void _skip() {
+    _timer?.cancel();
+    _runTime.stop();
+    // The dummy runner finishes at most 20s after the ghost; the limit is only a safety net.
+    final limit = _ghostTime * 2 + const Duration(minutes: 1);
+    for (var e = _runTime.elapsed; !_tracker.finished && e < limit; e += tick) {
+      _onTick(e, silent: true);
+    }
+    if (!_tracker.finished) _stop();
+  }
+
+  /// One tick of the run; [silent] (skipping) leaves out the sound and the map.
+  void _onTick(Duration elapsed, {bool silent = false}) {
     final route = widget.route;
     // The ghost waits at the finish, silent, until the runner gets there too.
     final ghostDone = elapsed >= _ghostTime;
@@ -311,15 +326,22 @@ class _RunPageState extends State<RunPage> {
       elapsed.inMilliseconds ~/ tick.inMilliseconds,
       route.length - 1,
     );
-    if (ghostDone) _stopGhostAudio();
+    if (ghostDone || silent) _stopGhostAudio();
     if (widget.dummy) _simulateRunner(elapsed);
 
     final lat = _runnerLat, lon = _runnerLon;
     if (lat != null && lon != null) {
       _tracker.update(lat, lon);
+      final t = elapsed.inMilliseconds / 1000;
+      if (_tracker.reached >= 0 &&
+          (_tracker.finished ||
+              _samples.isEmpty ||
+              t >= _samples.last.$1 + 1)) {
+        _samples.add((t, _tracker.metres));
+      }
       if (_tracker.finished) return _finish(elapsed);
       _runnerShown = _runnerGlide.update(_tracker.metres, elapsed);
-      if (_tracker.reached >= 0) _follow();
+      if (_tracker.reached >= 0 && !silent) _follow();
     }
     if (lat != null && lon != null && !ghostDone) {
       final raw = _ghostAlong[i] - _tracker.metres;
@@ -331,13 +353,16 @@ class _RunPageState extends State<RunPage> {
         _side = _random.nextBool() ? 1 : -1;
       }
       _gap = gap;
-      switch (_overtakes.update(gap, elapsed)) {
-        case true:
-          SoLoud.instance.play(_ghostOvertakes!);
-        case false:
-          SoLoud.instance.play(_runnerOvertakes!);
-        case null:
+      final ghostPassed = _overtakes.update(gap, elapsed);
+      if (ghostPassed != null) {
+        ghostPassed ? _ghostPasses++ : _runnerPasses++;
+        if (!silent) {
+          SoLoud.instance.play(
+            ghostPassed ? _ghostOvertakes! : _runnerOvertakes!,
+          );
+        }
       }
+      if (silent) return;
       final offset = ghostOffset(gap, _side);
       final cutoff = lowPassCutoff(offset), gain = behindGain(offset);
       SoLoud.instance.setVolume(_heartHandle!, heartbeatVolume(gap));
@@ -415,30 +440,23 @@ class _RunPageState extends State<RunPage> {
     });
   }
 
-  /// The runner reached the finish: show both times.
+  /// The runner reached the finish: on to the results.
   void _finish(Duration elapsed) {
     _teardown();
-    setState(() {
-      _elapsed = _runnerTime = elapsed;
-      _finished = elapsed < _ghostTime
-          ? 'You beat the ghost'
-          : 'The ghost wins';
-    });
-  }
-
-  /// Back to the start check with the same route, so the run restarts once the runner is at the 🏁.
-  void _restart() => Navigator.pushReplacement(
-    context,
-    MaterialPageRoute(
-      builder: (_) => RunPage(
-        route: widget.route,
-        dummy: widget.dummy,
-        elevationGain: widget.elevationGain,
-        walkToStart: widget.walkToStart,
-        preview: false,
+    // Replace this page's own route, not whatever's on top (the Stop dialog may be open).
+    Navigator.of(context).replace(
+      oldRoute: ModalRoute.of(context)!,
+      newRoute: MaterialPageRoute(
+        builder: (_) => ResultsPage(
+          run: widget,
+          time: elapsed,
+          samples: _samples,
+          ghostOvertakes: _ghostPasses,
+          runnerOvertakes: _runnerPasses,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   void _teardown() {
     _timer?.cancel();
@@ -479,11 +497,32 @@ class _RunPageState extends State<RunPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!_previewing) Center(child: _clock()),
+                  if (!_previewing)
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        _clock(),
+                        if (widget.dummy && started)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: _skip,
+                              style: TextButton.styleFrom(
+                                foregroundColor: neon,
+                                backgroundColor: Colors.black.withValues(
+                                  alpha: 0.8,
+                                ),
+                                side: BorderSide(
+                                  color: neon.withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: const Text('Skip'),
+                            ),
+                          ),
+                      ],
+                    ),
                   const Spacer(),
-                  _runnerTime != null
-                      ? _results(_runnerTime!)
-                      : _previewing
+                  _previewing
                       ? _preview()
                       : countdown != null
                       ? const SizedBox.shrink() // hidden under the countdown
@@ -513,14 +552,8 @@ class _RunPageState extends State<RunPage> {
                                     : 'Pause',
                                 onPressed: started ? _togglePause : null,
                               ),
-                            if (_runnerTime != null)
-                              NeonButton(label: 'Retry', onPressed: _restart),
                             NeonButton(
-                              label: _runnerTime != null
-                                  ? 'Finish'
-                                  : over
-                                  ? 'Done'
-                                  : 'Stop',
+                              label: over ? 'Done' : 'Stop',
                               danger: !over,
                               onPressed: over
                                   ? () => Navigator.pop(context)
@@ -713,75 +746,18 @@ class _RunPageState extends State<RunPage> {
   Widget _preview() {
     final metres = _ghostAlong.last;
     final gain = widget.elevationGain;
-    final pace = pacePerKm(_ghostTime, metres);
-    final stats = [
-      ('Distance', '${(metres / 1000).toStringAsFixed(2)} km'),
-      ('Elevation gain', gain == null ? '--' : '${gain.round()} m'),
-      ('Ghost time', formatDuration(_ghostTime)),
-      ('Ghost pace', pace == null ? '--' : '${formatDuration(pace)} /km'),
-    ];
-    final labelStyle = Theme.of(
-      context,
-    ).textTheme.labelMedium?.copyWith(color: Colors.white70);
     return _card(
       Column(
         mainAxisSize: MainAxisSize.min,
         spacing: 8,
         children: [
           Text('Route preview', style: _titleStyle),
-          for (final row in [stats.sublist(0, 2), stats.sublist(2)])
-            Row(
-              children: [
-                for (final (label, value) in row)
-                  Expanded(
-                    child: Column(
-                      children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            value,
-                            style: neonText(22).copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Text(label, style: labelStyle),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Results: both finish times (the ghost's is fixed by the route), with a trophy if the runner won.
-  Widget _results(Duration runner) {
-    final textTheme = Theme.of(context).textTheme;
-    return _card(
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 8,
-        children: [
-          if (runner < _ghostTime)
-            const Text('🏆', style: TextStyle(fontSize: 64)),
-          Text(_finished!, style: _titleStyle),
-          for (final (who, time) in [('You', runner), ('Ghost 👻', _ghostTime)])
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(who, style: textTheme.titleSmall),
-                Text(
-                  formatDuration(time),
-                  style: neonText(36).copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
+          ..._statRows(context, [
+            ('Distance', _km(metres), neon),
+            ('Elevation gain', gain == null ? '--' : '${gain.round()} m', neon),
+            ('Ghost time', formatDuration(_ghostTime), neon),
+            ('Ghost pace', _pace(_ghostTime, metres), neon),
+          ]),
         ],
       ),
     );
@@ -810,4 +786,252 @@ class _RunPageState extends State<RunPage> {
       ),
     ),
   );
+}
+
+String _km(double metres) => '${(metres / 1000).toStringAsFixed(2)} km';
+
+String _pace(Duration time, double metres) {
+  final pace = pacePerKm(time, metres);
+  return pace == null ? '--' : '${formatDuration(pace)} /km';
+}
+
+/// Stats two to a row: a big value in its colour over a small label.
+List<Widget> _statRows(
+  BuildContext context,
+  List<(String, String, Color)> stats,
+) {
+  final labelStyle = Theme.of(
+    context,
+  ).textTheme.labelMedium?.copyWith(color: Colors.white70);
+  return [
+    for (var i = 0; i < stats.length; i += 2)
+      Row(
+        children: [
+          for (final (label, value, color) in stats.skip(i).take(2))
+            Expanded(
+              child: Column(
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      value,
+                      style: neonText(22).copyWith(
+                        color: color,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  Text(label, style: labelStyle, textAlign: TextAlign.center),
+                ],
+              ),
+            ),
+        ],
+      ),
+  ];
+}
+
+/// After the finish: the margin, both times and paces, the distance, overtakes
+/// and a chart of the race. Green where the runner did better, red where the ghost did.
+class ResultsPage extends StatefulWidget {
+  const ResultsPage({
+    super.key,
+    required this.run,
+    required this.time,
+    required this.samples,
+    required this.ghostOvertakes,
+    required this.runnerOvertakes,
+  });
+
+  final RunPage run; // the run just finished, to retry it
+  final Duration time; // the runner's finish time
+  final List<(double, double)>
+  samples; // runner's (seconds, metres along), ~1Hz
+  final int ghostOvertakes, runnerOvertakes;
+
+  @override
+  State<ResultsPage> createState() => _ResultsPageState();
+}
+
+class _ResultsPageState extends State<ResultsPage> {
+  late final _along = distanceAlong(widget.run.route);
+  late final _splits = splits(widget.samples, _along, tick);
+  bool _paceTable = false;
+
+  /// Back to the start check with the same route, so the run restarts once the runner is at the 🏁.
+  void _retry() {
+    final run = widget.run;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RunPage(
+          route: run.route,
+          dummy: run.dummy,
+          elevationGain: run.elevationGain,
+          walkToStart: run.walkToStart,
+          preview: false,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final metres = _along.last;
+    final ghostTime = tick * widget.run.route.length, time = widget.time;
+    final won = time < ghostTime;
+    final red = Theme.of(context).colorScheme.error;
+    final yours = won ? neon : red;
+    final passes = widget.runnerOvertakes - widget.ghostOvertakes;
+    Widget cell(String text, TextStyle? style, {bool right = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        text,
+        style: style,
+        textAlign: right ? TextAlign.right : TextAlign.left,
+      ),
+    );
+    const valueStyle = TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w700,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    Widget colored(String text, int better) => cell(
+      text,
+      valueStyle.copyWith(
+        color: better > 0
+            ? neon
+            : better < 0
+            ? red
+            : Colors.white,
+      ),
+      right: true,
+    );
+    // Green where the runner did better, red where the ghost did, white where
+    // they're level as shown (whole seconds).
+    Widget leadCell(double lead) {
+      final r = lead.round();
+      return colored(r > 0 ? '+$r' : '$r', r);
+    }
+
+    Widget paceCell(Duration yours, Duration ghost) =>
+        colored(formatDuration(yours), ghost.inSeconds - yours.inSeconds);
+
+    final labelStyle = Theme.of(
+      context,
+    ).textTheme.labelMedium?.copyWith(color: Colors.white70);
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  children: [
+                    if (won)
+                      const Center(
+                        child: Text('🏆', style: TextStyle(fontSize: 64)),
+                      ),
+                    Text(
+                      '${won ? 'You beat the ghost' : 'The ghost won'} by ${formatDuration((time - ghostTime).abs())}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.titleLarge?.copyWith(color: yours),
+                    ),
+                    const SizedBox(height: 16),
+                    ..._statRows(context, [
+                      ('Your time', formatDuration(time), yours),
+                      ('Ghost time', formatDuration(ghostTime), Colors.white),
+                      ('Your pace', _pace(time, metres), yours),
+                      ('Ghost pace', _pace(ghostTime, metres), Colors.white),
+                      ('Distance', _km(metres), Colors.white),
+                      (
+                        'Overtakes you / ghost',
+                        '${widget.runnerOvertakes} / ${widget.ghostOvertakes}',
+                        passes > 0
+                            ? neon
+                            : passes < 0
+                            ? red
+                            : Colors.white,
+                      ),
+                    ]),
+                    const SizedBox(height: 24),
+                    Center(
+                      child: SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('Gap')),
+                          ButtonSegment(value: true, label: Text('Pace')),
+                        ],
+                        selected: {_paceTable},
+                        onSelectionChanged: (s) =>
+                            setState(() => _paceTable = s.single),
+                        showSelectedIcon: false,
+                        style: SegmentedButton.styleFrom(
+                          selectedBackgroundColor: neon,
+                          selectedForegroundColor: Colors.black,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    // Splits by distance: the lead at the end of each, or both paces over it.
+                    Table(
+                      border: const TableBorder(
+                        horizontalInside: BorderSide(color: Colors.white12),
+                      ),
+                      children: [
+                        TableRow(
+                          children: [
+                            cell('Split', labelStyle),
+                            if (_paceTable) ...[
+                              cell('You /km', labelStyle, right: true),
+                              cell('Ghost /km', labelStyle, right: true),
+                            ] else
+                              cell('Lead (s)', labelStyle, right: true),
+                          ],
+                        ),
+                        for (final (i, (metres, lead, yours, ghost))
+                            in _splits.indexed)
+                          TableRow(
+                            children: [
+                              cell(
+                                i == _splits.length - 1
+                                    ? 'Finish'
+                                    : '${(metres / 1000).toStringAsFixed(1)} km',
+                                valueStyle,
+                              ),
+                              if (_paceTable) ...[
+                                paceCell(yours, ghost),
+                                cell(
+                                  formatDuration(ghost),
+                                  valueStyle.copyWith(color: Colors.white),
+                                  right: true,
+                                ),
+                              ] else
+                                leadCell(lead),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 24,
+                children: [
+                  NeonButton(label: 'Retry', onPressed: _retry),
+                  NeonButton(
+                    label: 'Finish',
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
