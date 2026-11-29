@@ -90,7 +90,7 @@ class MyApp extends StatelessWidget {
   }
 }
 
-/// Big round button (GO / STOP / DONE).
+/// Big round button (Start / Stop / Done). Labels are short (≤ 6 letters) so none shrink and they all match.
 class NeonButton extends StatelessWidget {
   const NeonButton({
     super.key,
@@ -116,13 +116,14 @@ class NeonButton extends StatelessWidget {
           backgroundColor: color,
           foregroundColor: Colors.black,
           disabledBackgroundColor: _outline,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           textStyle: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w900,
             letterSpacing: 2,
           ),
         ),
-        // Shrink long labels (RESUME) to fit on one line instead of wrapping.
+        // Safety net: shrink a too-long label onto one line instead of wrapping.
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(label, maxLines: 1),
@@ -151,7 +152,8 @@ class _HomePageState extends State<HomePage> {
   bool _noElevation = false; // the GPX has no (or incomplete) elevation
   bool _noTimestamps =
       false; // the GPX has no timestamps, so a pace is required
-  bool _paceMissing = false; // Start pressed without the required pace
+  bool _paceError =
+      false; // show pace errors: set on blur or Start, cleared while typing
   bool _loading = false;
   String? _error;
   int _requestId = 0; // only the latest upload may update the state
@@ -170,7 +172,7 @@ class _HomePageState extends State<HomePage> {
     final result = await FilePicker.pickFiles(withData: true);
     if (result == null) return;
     _file = result.files.first;
-    _paceMissing = false;
+    _paceError = false;
     await _loadRoute();
   }
 
@@ -236,8 +238,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _go() async {
-    if (_noTimestamps && _pace.isEmpty) {
-      setState(() => _paceMissing = true);
+    if (!isValidPace(_pace) || (_noTimestamps && _pace.isEmpty)) {
+      setState(() => _paceError = true);
       return;
     }
     // Pace or elevation changed since upload: rebuild the route first.
@@ -262,7 +264,7 @@ class _HomePageState extends State<HomePage> {
     final textTheme = Theme.of(context).textTheme;
     final paceValid = isValidPace(_pace);
     final paceSet = paceValid && _pace.isNotEmpty;
-    final canStart = _file != null && _error == null && paceValid && !_loading;
+    final canStart = _file != null && _error == null && !_loading;
 
     return Scaffold(
       body: SafeArea(
@@ -336,25 +338,32 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        TextField(
-                          controller: _paceController,
-                          keyboardType: TextInputType.datetime,
-                          onChanged: (_) {
-                            setState(() {});
-                            if (_loadedKey != _routeKey) _loadRoute();
+                        Focus(
+                          onFocusChange: (focused) {
+                            if (!focused) setState(() => _paceError = true);
                           },
-                          decoration: InputDecoration(
-                            labelText: 'Ghost pace (min/km)',
-                            hintText: '05:30',
-                            prefixIcon: const Icon(Icons.speed),
-                            helperText: _noTimestamps
-                                ? 'GPX file has no timestamps, so enter a pace instead'
-                                : 'Leave blank to match the original run',
-                            errorText: !paceValid
-                                ? 'Use mm:ss, e.g. 05:30'
-                                : _paceMissing && _noTimestamps && _pace.isEmpty
-                                ? 'Enter a pace: this GPX has no timestamps'
-                                : null,
+                          child: TextField(
+                            controller: _paceController,
+                            keyboardType: TextInputType.datetime,
+                            onChanged: (_) {
+                              setState(() => _paceError = false);
+                              if (_loadedKey != _routeKey) _loadRoute();
+                            },
+                            decoration: InputDecoration(
+                              labelText: 'Ghost pace (min/km)',
+                              hintText: '05:30',
+                              prefixIcon: const Icon(Icons.speed),
+                              helperText: _noTimestamps
+                                  ? 'GPX file has no timestamps, so enter a pace instead'
+                                  : 'Leave blank to match the original run',
+                              errorText: !_paceError
+                                  ? null
+                                  : !paceValid
+                                  ? 'Use mm:ss, e.g. 05:30'
+                                  : _noTimestamps && _pace.isEmpty
+                                  ? 'Enter a pace: this GPX has no timestamps'
+                                  : null,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 16),

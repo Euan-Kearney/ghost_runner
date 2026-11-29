@@ -122,16 +122,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('shows an error for an invalid pace', (tester) async {
+  testWidgets('shows an invalid pace error on blur, not while typing', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MyApp());
 
-    await tester.enterText(find.byType(TextField), '5:99');
+    await tester.enterText(find.byType(TextField), '5:3');
+    await tester.pump();
+    expect(find.textContaining('mm:ss'), findsNothing);
+
+    FocusManager.instance.primaryFocus!.unfocus();
     await tester.pump();
     expect(find.textContaining('mm:ss'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '5:30');
     await tester.pump();
     expect(find.textContaining('mm:ss'), findsNothing);
+  });
+
+  testWidgets('Start shows an invalid pace error', (tester) async {
+    await pickGpx(
+      tester,
+      {
+        'route': [
+          [0, 0],
+          [0, 0.001],
+        ],
+      },
+      () async {
+        await tester.enterText(find.byType(TextField), '5:3');
+        await tester.pump();
+        expect(find.textContaining('mm:ss'), findsNothing);
+
+        await tester.ensureVisible(find.text('Start'));
+        await tester.tap(find.text('Start'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('mm:ss'), findsOneWidget);
+        expect(find.byType(RunPage), findsNothing);
+      },
+    );
   });
 
   testWidgets('adjust for elevation needs a pace', (tester) async {
@@ -151,17 +180,17 @@ void main() {
     expect(toggle().onChanged, isNull);
   });
 
-  testWidgets('long button labels stay on one line inside the circle', (
+  testWidgets('the longest button label stays on one line inside the circle', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Center(
-          child: NeonButton(label: 'RESUME', onPressed: () {}),
+          child: NeonButton(label: 'Finish', onPressed: () {}),
         ),
       ),
     );
-    final label = tester.getRect(find.text('RESUME'));
+    final label = tester.getRect(find.text('Finish'));
     final button = tester.getRect(find.byType(NeonButton));
     expect(label.height, lessThan(40)); // one line of 24px text, not two
     expect(

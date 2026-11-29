@@ -24,7 +24,7 @@ LocationSettings runLocationSettings() =>
       )
     : const LocationSettings(accuracy: LocationAccuracy.best);
 
-/// The run itself: a start check (walk to the 🏁, press READY), a 5s countdown, then the ghost's sound and both runners on a map.
+/// The run itself: a start check (walk to the 🏁, press Ready), a 5s countdown, then the ghost's sound and both runners on a map.
 class RunPage extends StatefulWidget {
   const RunPage({
     super.key,
@@ -71,7 +71,7 @@ class _RunPageState extends State<RunPage> {
       ? 1
       : -1; // ear the ghost passes: 1 right, -1 left
   bool _waiting =
-      false; // loaded, waiting for the runner to reach the start and press READY
+      false; // loaded, waiting for the runner to reach the start and press Ready
   int? _countdown; // seconds left before the start, null once running
   final _runTime = Stopwatch(); // run time, stopped while paused
   Duration _elapsed = Duration.zero;
@@ -361,10 +361,35 @@ class _RunPageState extends State<RunPage> {
     _runnerLat = p[1];
   }
 
-  void _stop([String message = 'Run stopped']) {
+  /// STOP sits next to PAUSE and can't be undone, so ask first.
+  Future<void> _confirmStop() async {
+    final error = Theme.of(context).colorScheme.error;
+    final stop = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Stop the run?'),
+        content: const Text("You can't resume it afterwards."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep going'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: error),
+            child: const Text('Stop'),
+          ),
+        ],
+      ),
+    );
+    // The run may have finished or failed while the dialog was open.
+    if (stop == true && mounted && _finished == null && _error == null) _stop();
+  }
+
+  void _stop() {
     _teardown();
     setState(() {
-      _finished = message;
+      _finished = 'RUN STOPPED';
       _countdown = null; // stopped mid-countdown: drop the frozen number
     });
   }
@@ -421,7 +446,7 @@ class _RunPageState extends State<RunPage> {
       body: Stack(
         children: [
           Positioned.fill(child: _map()),
-          // Under the controls so PAUSE/STOP stay visible during the countdown.
+          // Under the controls so Pause/Stop stay visible during the countdown.
           if (countdown != null ||
               (_elapsed.inSeconds < 1 && !over && !_waiting))
             Positioned.fill(child: _countdownOverlay(countdown)),
@@ -441,29 +466,29 @@ class _RunPageState extends State<RunPage> {
                     children: [
                       if (_waiting && !over)
                         NeonButton(
-                          label: 'READY',
+                          label: 'Ready',
                           onPressed: _atStart ? _ready : null,
                         ),
                       if (shown)
                         NeonButton(
                           label: started && !_runTime.isRunning
-                              ? 'RESUME'
-                              : 'PAUSE',
+                              ? 'Go'
+                              : 'Pause',
                           onPressed: started ? _togglePause : null,
                         ),
                       if (_runnerTime != null)
-                        NeonButton(label: 'RESTART', onPressed: _restart),
+                        NeonButton(label: 'Retry', onPressed: _restart),
                       NeonButton(
                         label: _runnerTime != null
-                            ? 'FINISH'
+                            ? 'Finish'
                             : over
-                            ? 'DONE'
-                            : 'STOP',
+                            ? 'Done'
+                            : 'Stop',
                         danger: !over,
                         onPressed: over
                             ? () => Navigator.pop(context)
                             : started || _waiting || countdown != null
-                            ? () => _stop()
+                            ? _confirmStop
                             : null,
                       ),
                     ],
@@ -522,7 +547,9 @@ class _RunPageState extends State<RunPage> {
         ),
         MarkerLayer(
           markers: [
-            _marker(widget.route.first, '🏁', 'Start'),
+            _marker(widget.route.last, '🏆', 'Finish', size: 44),
+            // Over the finish, which shares its spot on a loop; 🏁 reads as finish too.
+            _marker(widget.route.first, '🏁', 'Start', size: 44),
             if (!_waiting)
               _marker(ghost, '👻', 'Ghost'), // it'd sit on the flag
             if (runner != null) _marker(runner, '👟', 'You'),
@@ -535,20 +562,26 @@ class _RunPageState extends State<RunPage> {
     );
   }
 
-  Marker _marker(List<double> p, String emoji, String label) => Marker(
+  /// Small by default (24px ≈ 16m at zoom 17) so the ghost and runner don't hide each other until very close.
+  Marker _marker(
+    List<double> p,
+    String emoji,
+    String label, {
+    double size = 24,
+  }) => Marker(
     point: _latLng(p),
-    width: 44,
-    height: 44,
+    width: size,
+    height: size,
     child: Semantics(
       label: label,
       child: Container(
         decoration: BoxDecoration(
           color: Colors.black,
           shape: BoxShape.circle,
-          border: Border.all(color: neon, width: 2),
+          border: Border.all(color: neon, width: size > 30 ? 2 : 1.5),
         ),
         alignment: Alignment.center,
-        child: Text(emoji, style: const TextStyle(fontSize: 22)),
+        child: Text(emoji, style: TextStyle(fontSize: size / 2)),
       ),
     ),
   );
@@ -592,26 +625,28 @@ class _RunPageState extends State<RunPage> {
           ? 'PAUSED'
           : 'TO THE FINISH';
     } else if (gap == null) {
-      big = '--';
-      small = _countdown != null
-          ? 'Get ready'
-          : (widget.dummy ? 'Starting…' : 'Waiting for GPS…');
+      // Blank (same height) until there's a gap to show, except a real run with no fix yet.
+      final noFix = _countdown == null && !_waiting && !widget.dummy;
+      big = noFix ? '--' : '';
+      small = _waiting ? 'Press Ready' : (noFix ? 'Waiting for GPS…' : '');
     } else {
       big = '${gap.abs().round()} m';
       small = !_runTime.isRunning && _finished == null
           ? 'PAUSED'
           : (gap >= 0 ? 'GHOST AHEAD' : 'GHOST BEHIND');
     }
-    final ahead = (gap ?? 0) >= 0;
+    // Green while the runner leads, red while the ghost does.
+    final color = (gap ?? 0) > 0 ? Theme.of(context).colorScheme.error : neon;
     return _card(
+      color: color,
       Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_finished != null) Text(_finished!, style: textTheme.titleMedium),
+          if (_finished != null) Text(_finished!, style: _titleStyle),
           Text(
             big,
             style: neonText(64).copyWith(
-              color: ahead ? neon : Colors.white,
+              color: color,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -640,10 +675,7 @@ class _RunPageState extends State<RunPage> {
         children: [
           if (runner < _ghostTime)
             const Text('🏆', style: TextStyle(fontSize: 64)),
-          Text(
-            _finished!,
-            style: textTheme.titleMedium?.copyWith(letterSpacing: 3),
-          ),
+          Text(_finished!, style: _titleStyle),
           for (final (who, time) in [('YOU', runner), ('GHOST 👻', _ghostTime)])
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -665,12 +697,15 @@ class _RunPageState extends State<RunPage> {
     );
   }
 
-  Widget _card(Widget child) => Container(
+  TextStyle? get _titleStyle =>
+      Theme.of(context).textTheme.titleMedium?.copyWith(letterSpacing: 3);
+
+  Widget _card(Widget child, {Color color = neon}) => Container(
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
       color: Colors.black.withValues(alpha: 0.85),
       borderRadius: BorderRadius.circular(24),
-      border: Border.all(color: neon.withValues(alpha: 0.4)),
+      border: Border.all(color: color.withValues(alpha: 0.4)),
     ),
     child: child,
   );

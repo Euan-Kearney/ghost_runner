@@ -20,7 +20,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('👻'), findsOneWidget);
-    expect(find.text('DONE'), findsOneWidget);
+    expect(find.text('Done'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
