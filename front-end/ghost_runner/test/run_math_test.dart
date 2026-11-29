@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_runner/run_math.dart';
 
@@ -413,6 +415,45 @@ void main() {
         ..update(10, ms(1000));
       expect(glide.update(20, ms(1500)), 5);
       expect(glide.update(20, ms(1750)), 12.5);
+    });
+  });
+
+  group('statusClip', () {
+    test('rounds to 10m, ahead or behind by the sign of the gap', () {
+      expect(statusClip(124), 'assets/audio/status/120_ahead.mp3');
+      expect(statusClip(-125), 'assets/audio/status/130_behind.mp3');
+      expect(statusClip(5), 'assets/audio/status/10_ahead.mp3');
+    });
+    test('within 5m is level', () {
+      expect(statusClip(4.9), 'assets/audio/status/level.mp3');
+      expect(statusClip(-2), 'assets/audio/status/level.mp3');
+    });
+    test('rounds to 100m from a kilometre, capped at 5km', () {
+      expect(statusClip(996), 'assets/audio/status/1000_ahead.mp3');
+      expect(statusClip(-1449), 'assets/audio/status/1400_behind.mp3');
+      expect(statusClip(12000), 'assets/audio/status/5000_ahead.mp3');
+    });
+    test('every clip it can pick is in the assets', () {
+      final missing = {
+        for (var gap = -5100; gap <= 5100; gap++) statusClip(gap.toDouble()),
+      }.where((path) => !File(path).existsSync());
+      expect(missing, isEmpty);
+    });
+  });
+
+  group('duckGain', () {
+    Duration ms(int n) => Duration(milliseconds: n);
+    test('fades down, holds while the speech plays, then fades back up', () {
+      final ends = ms(2500); // speech from 0.5s to 2.5s
+      expect(duckGain(ms(0), ends), 1);
+      expect(duckGain(ms(250), ends), closeTo(1 - (1 - duckFloor) / 2, 1e-9));
+      expect(duckGain(ms(500), ends), duckFloor);
+      expect(duckGain(ms(2500), ends), duckFloor);
+      expect(duckGain(ms(2750), ends), closeTo(1 - (1 - duckFloor) / 2, 1e-9));
+      expect(duckGain(ms(3000), ends), 1);
+    });
+    test('holds down until the speech has started', () {
+      expect(duckGain(ms(5000), null), duckFloor);
     });
   });
 

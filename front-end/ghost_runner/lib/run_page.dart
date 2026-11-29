@@ -68,8 +68,12 @@ class _RunPageState extends State<RunPage> {
       _heartbeat,
       _ghostOvertakes,
       _runnerOvertakes,
-      _countdownTick;
-  SoundHandle? _ghostHandle, _breathHandle, _heartHandle;
+      _countdownTick,
+      _speech; // the status report being read out
+  SoundHandle? _ghostHandle, _breathHandle, _heartHandle, _speechHandle;
+  Duration _nextReport = reportInterval, _overtakeEnds = Duration.zero;
+  // Run time the current report began (null: none), and when its speech ends, since then.
+  Duration? _reportAt, _speechEnds;
   double? _runnerLat, _runnerLon;
   double? _gap; // metres the ghost is ahead along the route (smoothed)
   late int _side = _random.nextBool()
@@ -106,6 +110,7 @@ class _RunPageState extends State<RunPage> {
       _ghostOvertakes,
       _runnerOvertakes,
       _countdownTick,
+      _speech,
     ]) {
       if (source != null) SoLoud.instance.disposeSource(source);
     }
@@ -299,7 +304,12 @@ class _RunPageState extends State<RunPage> {
   void _togglePause() {
     final pause = _runTime.isRunning;
     pause ? _runTime.stop() : _runTime.start();
-    for (final handle in [_ghostHandle, _breathHandle, _heartHandle]) {
+    for (final handle in [
+      _ghostHandle,
+      _breathHandle,
+      _heartHandle,
+      _speechHandle,
+    ]) {
       if (handle != null) SoLoud.instance.setPause(handle, pause);
     }
     setState(() {});
@@ -357,15 +367,18 @@ class _RunPageState extends State<RunPage> {
       if (ghostPassed != null) {
         ghostPassed ? _ghostPasses++ : _runnerPasses++;
         if (!silent) {
-          SoLoud.instance.play(
-            ghostPassed ? _ghostOvertakes! : _runnerOvertakes!,
-          );
+          final sound = ghostPassed ? _ghostOvertakes! : _runnerOvertakes!;
+          SoLoud.instance.play(sound);
+          _overtakeEnds = elapsed + SoLoud.instance.getLength(sound);
         }
       }
       if (silent) return;
+      _report(gap, elapsed);
+      final at = _reportAt;
+      final duck = at == null ? 1.0 : duckGain(elapsed - at, _speechEnds);
       final offset = ghostOffset(gap, _side);
-      final cutoff = lowPassCutoff(offset), gain = behindGain(offset);
-      SoLoud.instance.setVolume(_heartHandle!, heartbeatVolume(gap));
+      final cutoff = lowPassCutoff(offset), gain = behindGain(offset) * duck;
+      SoLoud.instance.setVolume(_heartHandle!, heartbeatVolume(gap) * duck);
       // Footsteps carry furthest; breathing only kicks in closer.
       for (final (source, handle, range) in [
         (_footsteps!, _ghostHandle!, footstepsRange),
@@ -387,6 +400,39 @@ class _RunPageState extends State<RunPage> {
       _elapsed = elapsed;
       _tickIndex = i;
     });
+  }
+
+  /// Every [reportInterval], once any overtake sound has finished: ducks the ghost's
+  /// sounds, reads out the gap ("Ghost is 120 metres ahead"), then brings them back.
+  void _report(double gap, Duration now) {
+    final at = _reportAt;
+    if (at == null) {
+      if (now < _nextReport || now < _overtakeEnds) return;
+      _nextReport += reportInterval;
+      _reportAt = now;
+      // Loads while the ghost fades down; the clip is picked for the gap now.
+      SoLoud.instance
+          .loadAsset(statusClip(gap))
+          .then(
+            (source) => mounted
+                ? _speech = source
+                : SoLoud.instance.disposeSource(source),
+            onError: (Object e) {
+              debugPrint('Status report: $e');
+              _reportAt = null; // don't hold the ghost down
+            },
+          );
+      return;
+    }
+    final since = now - at, speech = _speech, ends = _speechEnds;
+    if (ends == null && speech != null && since >= duckFade) {
+      _speechHandle = SoLoud.instance.play(speech);
+      _speechEnds = since + SoLoud.instance.getLength(speech);
+    } else if (ends != null && since >= ends + duckFade) {
+      SoLoud.instance.disposeSource(speech!);
+      _speech = _speechHandle = null;
+      _reportAt = _speechEnds = null;
+    }
   }
 
   /// Keeps the runner in view, above the stats panel, at whatever zoom the user pinched to.
@@ -468,10 +514,15 @@ class _RunPageState extends State<RunPage> {
   }
 
   void _stopGhostAudio() {
-    for (final handle in [_ghostHandle, _breathHandle, _heartHandle]) {
+    for (final handle in [
+      _ghostHandle,
+      _breathHandle,
+      _heartHandle,
+      _speechHandle,
+    ]) {
       if (handle != null) SoLoud.instance.stop(handle);
     }
-    _ghostHandle = _breathHandle = _heartHandle = null;
+    _ghostHandle = _breathHandle = _heartHandle = _speechHandle = null;
   }
 
   LatLng _latLng(List<double> p) => LatLng(p[1], p[0]);

@@ -281,6 +281,42 @@ class OvertakeDetector {
   }
 }
 
+/// Run time between status reports ("Ghost is X metres ahead").
+const reportInterval = Duration(minutes: 1);
+
+/// The pre-rendered status report for [gap] (metres the ghost is ahead):
+/// rounded to 10m, or 100m from a kilometre, "level" within 5m. Clips are made
+/// by tool/status_clips.py.
+// shortcut: gaps past 5km are read as 5000 metres; render more clips if runs get that lopsided.
+String statusClip(double gap) {
+  final m = gap.abs();
+  final rounded = m < 995
+      ? (m / 10).round() * 10
+      : min((m / 100).round() * 100, 5000);
+  final name = rounded == 0
+      ? 'level'
+      : '${rounded}_${gap > 0 ? 'ahead' : 'behind'}';
+  return 'assets/audio/status/$name.mp3';
+}
+
+/// How long the ghost's sounds take to fade down before a report, and back up after.
+const duckFade = Duration(milliseconds: 500);
+
+/// The ghost's volume while ducked under a report.
+const duckFloor = 0.25;
+
+/// Ghost volume multiplier [since] a report began: down to [duckFloor] over
+/// [duckFade], held while the speech plays, back up over [duckFade] once it
+/// [ends] (also since the report began; null until the speech has started).
+double duckGain(Duration since, Duration? ends) {
+  double fades(Duration d) => d.inMicroseconds / duckFade.inMicroseconds;
+  final down = min(
+    fades(since),
+    ends == null ? 1.0 : fades(ends + duckFade - since),
+  );
+  return 1 - (1 - duckFloor) * down.clamp(0.0, 1.0);
+}
+
 /// Seconds into the ghost's run when it first reached [metres] along the route
 /// ([ghostAlong] from [distanceAlong], one point per [tick]); its finish time past the end.
 double ghostSecondsAt(List<double> ghostAlong, double metres, Duration tick) {
