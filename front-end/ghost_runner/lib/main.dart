@@ -262,7 +262,7 @@ class _HomePageState extends State<HomePage> {
     final textTheme = Theme.of(context).textTheme;
     final paceValid = isValidPace(_pace);
     final paceSet = paceValid && _pace.isNotEmpty;
-    final canStart = _file != null && paceValid && !_loading;
+    final canStart = _file != null && _error == null && paceValid && !_loading;
 
     return Scaffold(
       body: SafeArea(
@@ -450,6 +450,7 @@ class _HomePageState extends State<HomePage> {
   String? _routeSummary() {
     final route = _route;
     if (_loading) return 'Processing…';
+    if (_error != null) return null; // the error shows below the card
     if (route == null) {
       return _noTimestamps
           ? 'No timestamps in this GPX: enter a ghost pace'

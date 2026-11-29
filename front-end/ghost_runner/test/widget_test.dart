@@ -36,14 +36,15 @@ class _FakePicker extends FilePickerPlatform {
 Future<void> pickGpx(
   WidgetTester tester,
   Map<String, Object?> response,
-  Future<void> Function() then,
-) => http.runWithClient(() async {
+  Future<void> Function() then, {
+  int status = 200,
+}) => http.runWithClient(() async {
   FilePickerPlatform.instance = _FakePicker();
   await tester.pumpWidget(const MyApp());
   await tester.tap(find.text('GPX'));
   await tester.pumpAndSettle();
   await then();
-}, () => MockClient((_) async => http.Response(jsonEncode(response), 200)));
+}, () => MockClient((_) async => http.Response(jsonEncode(response), status)));
 
 SwitchListTile elevationToggle(WidgetTester tester) =>
     tester.widget(find.widgetWithText(SwitchListTile, 'Adjust for elevation'));
@@ -89,6 +90,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(error), findsNothing);
     });
+  });
+
+  testWidgets('Start stays disabled after an invalid GPX', (tester) async {
+    await pickGpx(tester, {'error': 'Not a valid GPX file'}, () async {
+      expect(find.text('Not a valid GPX file'), findsOneWidget);
+      expect(find.text('Upload a GPX file to race its ghost'), findsNothing);
+      final go = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Start'),
+      );
+      expect(go.onPressed, isNull);
+    }, status: 400);
   });
 
   testWidgets('Start is disabled until a route is chosen', (tester) async {

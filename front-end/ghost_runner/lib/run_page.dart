@@ -118,7 +118,8 @@ class _RunPageState extends State<RunPage> {
               if (!_waiting) return;
               if (first) _fitStart(); // show both the runner and the start
               setState(() {});
-            });
+              // Dropouts (e.g. Chrome's fake GPS errors before every fix) just skip a fix; the tracker copes.
+            }, onError: (Object e) => debugPrint('GPS: $e'));
       }
       _footsteps = await _loadWithFilter('assets/audio/Footsteps.mp3');
       _breathing = await _loadWithFilter('assets/audio/breathing.wav');
@@ -362,7 +363,10 @@ class _RunPageState extends State<RunPage> {
 
   void _stop([String message = 'Run stopped']) {
     _teardown();
-    setState(() => _finished = message);
+    setState(() {
+      _finished = message;
+      _countdown = null; // stopped mid-countdown: drop the frozen number
+    });
   }
 
   /// The runner reached the finish: show both times.
@@ -458,7 +462,7 @@ class _RunPageState extends State<RunPage> {
                         danger: !over,
                         onPressed: over
                             ? () => Navigator.pop(context)
-                            : started || _waiting
+                            : started || _waiting || countdown != null
                             ? () => _stop()
                             : null,
                       ),
