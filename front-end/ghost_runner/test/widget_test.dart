@@ -106,7 +106,7 @@ void main() {
   testWidgets('Start is disabled until a route is chosen', (tester) async {
     await tester.pumpWidget(const MyApp());
 
-    expect(find.text('GHOST RUNNER'), findsOneWidget);
+    expect(find.text('Ghost Runner'), findsOneWidget);
     final go = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Start'),
     );

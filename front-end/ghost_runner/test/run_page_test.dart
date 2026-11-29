@@ -24,7 +24,7 @@ void main() {
       RunPage(route: route, dummy: true, elevationGain: 12),
     );
 
-    expect(find.text('ROUTE PREVIEW'), findsOneWidget);
+    expect(find.text('Route preview'), findsOneWidget);
     expect(find.text('0.10 km'), findsOneWidget);
     expect(find.text('12 m'), findsOneWidget);
     expect(find.text('00:10'), findsOneWidget); // ghost time
@@ -35,7 +35,7 @@ void main() {
     // SoLoud isn't initialised in tests, so the page lands on its error state.
     await tester.tap(find.text('Next'));
     await tester.pump();
-    expect(find.text('ROUTE PREVIEW'), findsNothing);
+    expect(find.text('Route preview'), findsNothing);
     expect(find.text('👻'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -50,7 +50,7 @@ void main() {
 
   testWidgets('Retry skips the preview', (tester) async {
     await pumpPhone(tester, RunPage(route: route, dummy: true, preview: false));
-    expect(find.text('ROUTE PREVIEW'), findsNothing);
+    expect(find.text('Route preview'), findsNothing);
     expect(find.text('Done'), findsOneWidget);
   });
 }

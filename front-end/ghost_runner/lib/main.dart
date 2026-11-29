@@ -298,9 +298,9 @@ class _HomePageState extends State<HomePage> {
                           style: TextStyle(fontSize: 56),
                         ),
                         Text(
-                          'GHOST RUNNER',
+                          'Ghost Runner',
                           textAlign: TextAlign.center,
-                          style: neonText(34).copyWith(letterSpacing: 4),
+                          style: neonText(34),
                         ),
                         const SizedBox(height: 4),
                         Text(

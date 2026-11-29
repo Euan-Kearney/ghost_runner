@@ -410,7 +410,7 @@ class _RunPageState extends State<RunPage> {
   void _stop() {
     _teardown();
     setState(() {
-      _finished = 'RUN STOPPED';
+      _finished = 'Run stopped';
       _countdown = null; // stopped mid-countdown: drop the frozen number
     });
   }
@@ -421,8 +421,8 @@ class _RunPageState extends State<RunPage> {
     setState(() {
       _elapsed = _runnerTime = elapsed;
       _finished = elapsed < _ghostTime
-          ? 'YOU BEAT THE GHOST'
-          : 'THE GHOST WINS';
+          ? 'You beat the ghost'
+          : 'The ghost wins';
     });
   }
 
@@ -662,13 +662,13 @@ class _RunPageState extends State<RunPage> {
         small = 'Waiting for GPS…';
       } else {
         big = '${metresToStart(lat, lon, widget.route).round()} m';
-        small = _atStart ? 'AT THE START' : 'GO TO THE 🏁 START';
+        small = _atStart ? 'At the start' : 'Go to the 🏁 start';
       }
     } else if (_elapsed >= _ghostTime) {
       big = '${(_ghostAlong.last - _tracker.metres).round()} m';
       small = !_runTime.isRunning && _finished == null
-          ? 'PAUSED'
-          : 'TO THE FINISH';
+          ? 'Paused'
+          : 'To the finish';
     } else if (gap == null) {
       // Blank (same height) until there's a gap to show, except a real run with no fix yet.
       final noFix = !_waiting && !widget.dummy;
@@ -677,8 +677,8 @@ class _RunPageState extends State<RunPage> {
     } else {
       big = '${gap.abs().round()} m';
       small = !_runTime.isRunning && _finished == null
-          ? 'PAUSED'
-          : (gap >= 0 ? 'GHOST AHEAD' : 'GHOST BEHIND');
+          ? 'Paused'
+          : (gap >= 0 ? 'Ghost ahead' : 'Ghost behind');
     }
     // Green while the runner leads, red while the ghost does.
     final color = (gap ?? 0) > 0 ? Theme.of(context).colorScheme.error : neon;
@@ -699,7 +699,6 @@ class _RunPageState extends State<RunPage> {
             small,
             textAlign: TextAlign.center,
             style: textTheme.titleSmall?.copyWith(
-              letterSpacing: 3,
               color: _error != null
                   ? Theme.of(context).colorScheme.error
                   : Colors.white70,
@@ -716,20 +715,20 @@ class _RunPageState extends State<RunPage> {
     final gain = widget.elevationGain;
     final pace = pacePerKm(_ghostTime, metres);
     final stats = [
-      ('DISTANCE', '${(metres / 1000).toStringAsFixed(2)} km'),
-      ('ELEVATION GAIN', gain == null ? '--' : '${gain.round()} m'),
-      ('GHOST TIME', formatDuration(_ghostTime)),
-      ('GHOST PACE', pace == null ? '--' : '${formatDuration(pace)} /km'),
+      ('Distance', '${(metres / 1000).toStringAsFixed(2)} km'),
+      ('Elevation gain', gain == null ? '--' : '${gain.round()} m'),
+      ('Ghost time', formatDuration(_ghostTime)),
+      ('Ghost pace', pace == null ? '--' : '${formatDuration(pace)} /km'),
     ];
     final labelStyle = Theme.of(
       context,
-    ).textTheme.labelMedium?.copyWith(letterSpacing: 2, color: Colors.white70);
+    ).textTheme.labelMedium?.copyWith(color: Colors.white70);
     return _card(
       Column(
         mainAxisSize: MainAxisSize.min,
         spacing: 8,
         children: [
-          Text('ROUTE PREVIEW', style: _titleStyle),
+          Text('Route preview', style: _titleStyle),
           for (final row in [stats.sublist(0, 2), stats.sublist(2)])
             Row(
               children: [
@@ -770,14 +769,11 @@ class _RunPageState extends State<RunPage> {
           if (runner < _ghostTime)
             const Text('🏆', style: TextStyle(fontSize: 64)),
           Text(_finished!, style: _titleStyle),
-          for (final (who, time) in [('YOU', runner), ('GHOST 👻', _ghostTime)])
+          for (final (who, time) in [('You', runner), ('Ghost 👻', _ghostTime)])
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  who,
-                  style: textTheme.titleSmall?.copyWith(letterSpacing: 3),
-                ),
+                Text(who, style: textTheme.titleSmall),
                 Text(
                   formatDuration(time),
                   style: neonText(36).copyWith(
@@ -791,8 +787,7 @@ class _RunPageState extends State<RunPage> {
     );
   }
 
-  TextStyle? get _titleStyle =>
-      Theme.of(context).textTheme.titleMedium?.copyWith(letterSpacing: 3);
+  TextStyle? get _titleStyle => Theme.of(context).textTheme.titleMedium;
 
   Widget _card(Widget child, {Color color = neon}) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -811,7 +806,7 @@ class _RunPageState extends State<RunPage> {
       child: Center(
         child: countdown == null && _error == null && _timer == null
             ? const CircularProgressIndicator() // loading sounds / GPS
-            : Text(countdown?.toString() ?? 'GO!', style: neonText(140)),
+            : Text(countdown?.toString() ?? 'Go!', style: neonText(140)),
       ),
     ),
   );
