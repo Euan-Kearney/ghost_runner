@@ -32,7 +32,14 @@ class _FakePicker extends FilePickerPlatform {
   ]);
 }
 
-/// Opens the home page and picks a GPX, the fake server answering every upload with [response].
+/// Opens the app and goes to the upload page.
+Future<void> openUpload(WidgetTester tester) async {
+  await tester.pumpWidget(const MyApp());
+  await tester.tap(find.text('Upload run'));
+  await tester.pumpAndSettle();
+}
+
+/// Opens the upload page and picks a GPX, the fake server answering every upload with [response].
 Future<void> pickGpx(
   WidgetTester tester,
   Map<String, Object?> response,
@@ -40,7 +47,7 @@ Future<void> pickGpx(
   int status = 200,
 }) => http.runWithClient(() async {
   FilePickerPlatform.instance = _FakePicker();
-  await tester.pumpWidget(const MyApp());
+  await openUpload(tester);
   await tester.tap(find.text('GPX'));
   await tester.pumpAndSettle();
   await then();
@@ -50,6 +57,25 @@ SwitchListTile elevationToggle(WidgetTester tester) =>
     tester.widget(find.widgetWithText(SwitchListTile, 'Adjust for elevation'));
 
 void main() {
+  testWidgets('home offers Upload run and Previous runs', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    expect(find.text('Upload run'), findsOneWidget);
+    expect(find.text('Previous runs'), findsOneWidget);
+    expect(find.text('GPX'), findsNothing);
+
+    await tester.tap(find.text('Previous runs')); // not built yet: stays home
+    await tester.pumpAndSettle();
+    expect(find.text('GPX'), findsNothing);
+
+    await tester.tap(find.text('Upload run'));
+    await tester.pumpAndSettle();
+    expect(find.text('GPX'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Upload run'), findsOneWidget);
+  });
+
   testWidgets('elevation is locked off when the GPX has none', (tester) async {
     await pickGpx(
       tester,
@@ -104,7 +130,7 @@ void main() {
   });
 
   testWidgets('Start is disabled until a route is chosen', (tester) async {
-    await tester.pumpWidget(const MyApp());
+    await openUpload(tester);
 
     expect(find.text('Ghost Runner'), findsOneWidget);
     final go = tester.widget<FilledButton>(
@@ -120,12 +146,15 @@ void main() {
 
     await tester.pumpWidget(const MyApp());
     expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Upload run'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('shows an invalid pace error on blur, not while typing', (
     tester,
   ) async {
-    await tester.pumpWidget(const MyApp());
+    await openUpload(tester);
 
     await tester.enterText(find.byType(TextField), '5:3');
     await tester.pump();
@@ -164,7 +193,7 @@ void main() {
   });
 
   testWidgets('adjust for elevation needs a pace', (tester) async {
-    await tester.pumpWidget(const MyApp());
+    await openUpload(tester);
     SwitchListTile toggle() => tester.widget(
       find.widgetWithText(SwitchListTile, 'Adjust for elevation'),
     );

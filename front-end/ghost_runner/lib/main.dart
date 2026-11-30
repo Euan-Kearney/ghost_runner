@@ -130,14 +130,86 @@ class NeonButton extends StatelessWidget {
   }
 }
 
-class HomePage extends StatefulWidget {
+/// Title and tagline at the top of the home and upload pages.
+const _header = [
+  SizedBox(height: 12),
+  Text('👻', textAlign: TextAlign.center, style: TextStyle(fontSize: 56)),
+  _Title(),
+  SizedBox(height: 4),
+  Text(
+    'Race the ghost of a run',
+    textAlign: TextAlign.center,
+    style: TextStyle(color: Colors.white60),
+  ),
+  SizedBox(height: 32),
+];
+
+class _Title extends StatelessWidget {
+  const _Title();
+
+  @override
+  Widget build(BuildContext context) =>
+      Text('Ghost Runner', textAlign: TextAlign.center, style: neonText(34));
+}
+
+/// Choose between uploading a new run and (later) racing a previous one.
+class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   @override
-  State<HomePage> createState() => _HomePageState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ..._header,
+                  Card(
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.all(16),
+                      leading: const Icon(Icons.upload_file, color: neon),
+                      title: const Text('Upload run'),
+                      subtitle: const Text('Race the ghost of a GPX file'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const UploadPage()),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Card(
+                    // shortcut: not built yet, so no onTap; wire it up when runs are saved.
+                    child: ListTile(
+                      contentPadding: EdgeInsets.all(16),
+                      leading: Icon(Icons.history, color: neon),
+                      title: Text('Previous runs'),
+                      subtitle: Text('Coming soon'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _HomePageState extends State<HomePage> {
+class UploadPage extends StatefulWidget {
+  const UploadPage({super.key});
+
+  @override
+  State<UploadPage> createState() => _UploadPageState();
+}
+
+class _UploadPageState extends State<UploadPage> {
   final _paceController = TextEditingController();
   bool _dummyRoute = false;
   bool _walkToStart = false;
@@ -263,12 +335,12 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final paceValid = isValidPace(_pace);
     final paceSet = paceValid && _pace.isNotEmpty;
     final canStart = _file != null && _error == null && !_loading;
 
     return Scaffold(
+      appBar: AppBar(backgroundColor: Colors.transparent),
       body: SafeArea(
         child: LayoutBuilder(
           // Fill the window when it's tall enough, scroll when it isn't (small desktop windows).
@@ -288,26 +360,7 @@ class _HomePageState extends State<HomePage> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const SizedBox(height: 12),
-                        const Text(
-                          '👻',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 56),
-                        ),
-                        Text(
-                          'Ghost Runner',
-                          textAlign: TextAlign.center,
-                          style: neonText(34),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Race the ghost of a run',
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: Colors.white60,
-                          ),
-                        ),
-                        const SizedBox(height: 32),
+                        ..._header,
                         Card(
                           child: ListTile(
                             contentPadding: const EdgeInsets.fromLTRB(
