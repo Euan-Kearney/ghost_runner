@@ -22,7 +22,7 @@ function getRoute(filepath, pace = "00:00", elevation = false) {
   if (points.length < 5) {
     throw new RouteError("GPX route must contain at least 5 points");
   }
-  const seconds = secondsPassed(times, points.length);
+  const seconds = secondsPassed(times);
   const gain = elevationGain(points);
   const flags = {
     ...(gain === null ? { noElevation: true } : { elevationGain: Math.round(gain) }),
@@ -32,15 +32,18 @@ function getRoute(filepath, pace = "00:00", elevation = false) {
   if (!pace || pace === "00:00") {
     if (!seconds) return { route: null, ...flags };
     checkDuration(seconds[seconds.length - 1]);
-    return { route: smoothRoute(interpolateRoute(points, seconds, TICK_SECONDS)), ...flags };
+    return { route: round(smoothRoute(interpolateRoute(points, seconds, TICK_SECONDS))), ...flags };
   }
   const speed = parseSpeed(pace);
   let total = 0;
   for (let i = 1; i < points.length; i++) total += distance(points[i - 1], points[i]);
   checkDuration(total / speed); // hills keep the total time
   const hills = elevation ? hillSpeeds(points, speed) : null;
-  return { route: setSpeedRoute(points, hills ?? speed), ...flags };
+  return { route: round(setSpeedRoute(points, hills ?? speed)), ...flags };
 }
+
+// 7 decimals (~1cm) shrinks the JSON ~35%. Not 6: ~10cm steps on 15cm ticks zigzag and add 4-10% to the length.
+const round = (route) => route.map(([lon, lat]) => [Math.round(lon * 1e7) / 1e7, Math.round(lat * 1e7) / 1e7]);
 
 function checkDuration(seconds) {
   if (!(seconds <= MAX_SECONDS)) throw new RouteError("Route is too long: the ghost would run for over 24 hours");
@@ -96,9 +99,9 @@ function parseCoordinate(text, limit) {
 }
 
 /** Seconds since the first point, for each point, or null if any point has no usable timestamp. */
-function secondsPassed(times, count) {
+function secondsPassed(times) {
   const ms = times.map((t) => (t ? new Date(t).getTime() : NaN));
-  if (ms.length !== count || ms.some(Number.isNaN)) return null;
+  if (ms.some(Number.isNaN)) return null;
   return ms.map((t) => (t - ms[0]) / 1000);
 }
 
@@ -153,39 +156,34 @@ function parseSpeed(pace) {
  * @returns An array of smoothed points.
  */
 function smoothRoute(points) {
-  // Split the route into 50m segments.
-  const segments = [];
-  let currentSegment = [points[0]];
-  let distAccum = 0;
+  const along = [0];
+  for (let i = 1; i < points.length; i++) along.push(along[i - 1] + distance(points[i - 1], points[i]));
 
+  // Split the route into 50m segments: one starts each time 50m has been covered since the last.
+  const starts = [0];
   for (let i = 1; i < points.length; i++) {
-    distAccum += distance(points[i - 1], points[i]);
-
-    if (distAccum >= 50) {
-      segments.push(currentSegment);
-      currentSegment = [points[i]];
-      distAccum = 0;
-    } else {
-      currentSegment.push(points[i]);
-    }
+    if (along[i] - along[starts[starts.length - 1]] >= 50) starts.push(i);
   }
-  segments.push(currentSegment);
+  starts.push(points.length - 1);
 
-  // Redistribute each segment at constant pace.
+  // Each segment keeps its number of points (its time), spread evenly by distance along the path.
   const smoothedRoute = [];
-  for (const segment of segments) {
-    const n = segment.length;
-    const start = segment[0];
-    const end = segment[n - 1];
-
+  let k = 0; // the stretch points[k] -> points[k + 1] holding the current distance
+  for (let s = 0; s + 1 < starts.length; s++) {
+    const a = starts[s];
+    const n = starts[s + 1] - a;
     for (let j = 0; j < n; j++) {
-      const t = j / n;
-      smoothedRoute.push([
-        start[0] + (end[0] - start[0]) * t,
-        start[1] + (end[1] - start[1]) * t,
-      ]);
+      const d = along[a] + ((along[starts[s + 1]] - along[a]) * j) / n;
+      while (k + 2 < points.length && along[k + 1] < d) k++;
+      const stretch = along[k + 1] - along[k];
+      const t = stretch > 0 ? (d - along[k]) / stretch : 0;
+      const [lon1, lat1] = points[k];
+      const [lon2, lat2] = points[k + 1];
+      smoothedRoute.push([lon1 + (lon2 - lon1) * t, lat1 + (lat2 - lat1) * t]);
     }
   }
+  const [finalLon, finalLat] = points[points.length - 1];
+  smoothedRoute.push([finalLon, finalLat]);
   return smoothedRoute;
 }
 
@@ -291,20 +289,6 @@ function distance(p1, p2) {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-/**
- * Calculates the percentage of the route complete at each point along the ghost runner's route
- * @param {*} route - The array of points indicating the ghost runner positions
- * @returns The percentage of the route completed at each point (same length as route).
- */
-function getPercentages(route) {
-  const cumulative = [0];
-  for (let i = 1; i < route.length; i++) {
-    cumulative.push(cumulative[i - 1] + distance(route[i - 1], route[i]));
-  }
-  const total = cumulative[cumulative.length - 1];
-  return cumulative.map((d) => (total ? (d / total) * 100 : 0));
-}
-
 module.exports = {
   getRoute,
   interpolateRoute,
@@ -312,7 +296,6 @@ module.exports = {
   smoothRoute,
   setSpeedRoute,
   distance,
-  getPercentages,
   gradeFactor,
   hillSpeeds,
   elevationGain,

@@ -42,6 +42,9 @@ class RunPage extends StatefulWidget {
   elevationGain; // metres climbed, null when the GPX has no elevation
   final bool preview; // start on the route preview (Retry skips it)
 
+  /// How long the ghost takes to run the route.
+  Duration get ghostTime => tick * route.length;
+
   @override
   State<RunPage> createState() => _RunPageState();
 }
@@ -89,7 +92,7 @@ class _RunPageState extends State<RunPage> {
   // (seconds, metres along) about once a second, for the results.
   final _samples = <(double, double)>[];
   int _ghostPasses = 0, _runnerPasses = 0;
-  late final _ghostTime = tick * widget.route.length;
+  late final _ghostTime = widget.ghostTime;
   int _tickIndex = 0;
   String? _error, _finished;
 
@@ -304,15 +307,22 @@ class _RunPageState extends State<RunPage> {
   void _togglePause() {
     final pause = _runTime.isRunning;
     pause ? _runTime.stop() : _runTime.start();
-    for (final handle in [
+    for (final handle in _handles) {
+      SoLoud.instance.setPause(handle, pause);
+    }
+    setState(() {});
+  }
+
+  /// The looping ghost sounds and any report playing.
+  Iterable<SoundHandle> get _handles sync* {
+    for (final h in [
       _ghostHandle,
       _breathHandle,
       _heartHandle,
       _speechHandle,
     ]) {
-      if (handle != null) SoLoud.instance.setPause(handle, pause);
+      if (h != null) yield h;
     }
-    setState(() {});
   }
 
   /// Dummy runs only: races the rest of the run instantly and silently, then shows the results.
@@ -354,14 +364,8 @@ class _RunPageState extends State<RunPage> {
       if (_tracker.reached >= 0 && !silent) _follow();
     }
     if (lat != null && lon != null && !ghostDone) {
-      final raw = _ghostAlong[i] - _tracker.metres;
-      final prev = _gap;
-      // Ease towards the new gap (~1s) so 1Hz GPS fixes don't make the sound jump.
-      final gap = prev == null ? raw : prev + (raw - prev) * 0.05;
-      // Pick the side of the next overtake while the ghost is too far off for the switch to be heard.
-      if (gap.abs() >= 20 && (prev ?? 0).abs() < 20) {
-        _side = _random.nextBool() ? 1 : -1;
-      }
+      final gap = easeGap(_gap, _ghostAlong[i] - _tracker.metres);
+      if (newSide(_gap, gap)) _side = _random.nextBool() ? 1 : -1;
       _gap = gap;
       final ghostPassed = _overtakes.update(gap, elapsed);
       if (ghostPassed != null) {
@@ -495,6 +499,7 @@ class _RunPageState extends State<RunPage> {
       newRoute: MaterialPageRoute(
         builder: (_) => ResultsPage(
           run: widget,
+          ghostAlong: _ghostAlong,
           time: elapsed,
           samples: _samples,
           ghostOvertakes: _ghostPasses,
@@ -514,13 +519,8 @@ class _RunPageState extends State<RunPage> {
   }
 
   void _stopGhostAudio() {
-    for (final handle in [
-      _ghostHandle,
-      _breathHandle,
-      _heartHandle,
-      _speechHandle,
-    ]) {
-      if (handle != null) SoLoud.instance.stop(handle);
+    for (final handle in _handles) {
+      SoLoud.instance.stop(handle);
     }
     _ghostHandle = _breathHandle = _heartHandle = _speechHandle = null;
   }
@@ -629,20 +629,54 @@ class _RunPageState extends State<RunPage> {
     );
   }
 
+  late final _line = [for (final p in _waypoints) _latLng(p)];
+  (int, PolylineLayer)?
+  _routeLines; // the waypoint it's split at, and the layer
+
+  /// The route: gray where the runner has been, green still to go, split at the last
+  /// waypoint passed (under the 👟). Reused until the next one: a new layer makes the
+  /// map re-project every point of the route, too slow to do every tick on a long run.
+  PolylineLayer _routeLayer(bool onRoute) {
+    final k = onRoute ? max(0, (_runnerShown / waypointSpacing).floor()) : -1;
+    if (_routeLines case (final at, final layer) when at == k) return layer;
+    final (covered, toGo) = splitAt(_waypoints, k * waypointSpacing);
+    final layer = PolylineLayer(
+      polylines: [
+        if (onRoute)
+          Polyline(
+            points: [for (final p in covered) _latLng(p)],
+            strokeWidth: 4,
+            color: Colors
+                .grey
+                .shade300, // light enough to stand out from the gray roads
+            borderStrokeWidth: 2,
+            borderColor: Colors.black54,
+          ),
+        Polyline(
+          points: onRoute ? [for (final p in toGo) _latLng(p)] : _line,
+          strokeWidth: 4,
+          color: neon,
+          borderStrokeWidth: 6,
+          borderColor: neon.withValues(alpha: 0.25),
+        ),
+      ],
+    );
+    _routeLines = (k, layer);
+    return layer;
+  }
+
   Widget _map() {
-    final line = [for (final p in _waypoints) _latLng(p)];
     final ghost = pointAt(_waypoints, _ghostAlong[_tickIndex]);
     final runner = _tracker.reached < 0
         ? null
         : pointAt(_waypoints, _runnerShown);
-    final (covered, toGo) = splitAt(_waypoints, _runnerShown);
     return FlutterMap(
       mapController: _mapController,
       options: MapOptions(
         backgroundColor: Colors.black,
         // The whole route for the preview; _prepare then moves to the start, and _follow takes over once running.
         initialCameraFit: CameraFit.coordinates(
-          coordinates: line,
+          coordinates: _line,
           padding: const EdgeInsets.fromLTRB(
             32,
             40,
@@ -664,29 +698,7 @@ class _RunPageState extends State<RunPage> {
             maxNativeZoom:
                 16, // deeper zooms return "no data" tiles; upscale z16 instead
           ),
-        PolylineLayer(
-          polylines: [
-            if (runner != null)
-              Polyline(
-                points: [for (final p in covered) _latLng(p)],
-                strokeWidth: 4,
-                color: Colors
-                    .grey
-                    .shade300, // light enough to stand out from the gray roads
-                borderStrokeWidth: 2,
-                borderColor: Colors.black54,
-              ),
-            Polyline(
-              points: runner == null
-                  ? line
-                  : [for (final p in toGo) _latLng(p)],
-              strokeWidth: 4,
-              color: neon,
-              borderStrokeWidth: 6,
-              borderColor: neon.withValues(alpha: 0.25),
-            ),
-          ],
-        ),
+        _routeLayer(runner != null),
         MarkerLayer(
           markers: [
             _marker(widget.route.last, '🏆', 'Finish', size: 44),
@@ -906,6 +918,7 @@ class ResultsPage extends StatefulWidget {
   const ResultsPage({
     super.key,
     required this.run,
+    required this.ghostAlong,
     required this.time,
     required this.samples,
     required this.ghostOvertakes,
@@ -913,6 +926,7 @@ class ResultsPage extends StatefulWidget {
   });
 
   final RunPage run; // the run just finished, to retry it
+  final List<double> ghostAlong; // the route's distanceAlong
   final Duration time; // the runner's finish time
   final List<(double, double)>
   samples; // runner's (seconds, metres along), ~1Hz
@@ -923,8 +937,7 @@ class ResultsPage extends StatefulWidget {
 }
 
 class _ResultsPageState extends State<ResultsPage> {
-  late final _along = distanceAlong(widget.run.route);
-  late final _splits = splits(widget.samples, _along, tick);
+  late final _splits = splits(widget.samples, widget.ghostAlong, tick);
   bool _paceTable = false;
 
   /// Back to the start check with the same route, so the run restarts once the runner is at the 🏁.
@@ -946,8 +959,8 @@ class _ResultsPageState extends State<ResultsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final metres = _along.last;
-    final ghostTime = tick * widget.run.route.length, time = widget.time;
+    final metres = widget.ghostAlong.last;
+    final ghostTime = widget.run.ghostTime, time = widget.time;
     final won = time < ghostTime;
     final red = Theme.of(context).colorScheme.error;
     final yours = won ? neon : red;

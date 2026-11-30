@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_runner/main.dart';
+import 'package:ghost_runner/run_math.dart';
 import 'package:ghost_runner/run_page.dart';
 
 void main() {
@@ -64,6 +65,7 @@ void main() {
     Widget results(Duration time) => ResultsPage(
       key: ValueKey(time), // a fresh page each pump, not the last one's state
       run: RunPage(route: long, dummy: true),
+      ghostAlong: distanceAlong(long),
       time: time,
       samples: [
         for (var t = 0; t <= time.inSeconds; t++)

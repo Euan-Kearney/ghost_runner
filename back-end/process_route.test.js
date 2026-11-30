@@ -8,15 +8,16 @@ const {
   smoothRoute,
   setSpeedRoute,
   distance,
-  getPercentages,
   gradeFactor,
   hillSpeeds,
   elevationGain,
   RouteError,
 } = require("./process_route");
 
-const STRAIGHT_LINE = path.join(__dirname, "example-routes", "straight_line.gpx");
-const STRAIGHT_LINE_SECONDS = 80; // 04:59:56 -> 05:01:16
+// A real trail run (committed, with timestamps and elevation).
+const TRAIL = path.join(__dirname, "example-routes", "mt_coot_tha_trail_run.gpx");
+
+const pathLength = (route) => route.slice(1).reduce((d, p, i) => d + distance(route[i], p), 0);
 
 // Writes the given contents to a temp file.
 function writeFile(contents) {
@@ -39,6 +40,12 @@ const gpxFile = (body) =>
 
 // Writes a GPX track with the given [lon, lat, isoTime?, elevation?] points to a temp file.
 const writeGpx = (points) => writeFile(gpxFile(`<trk><trkseg>${gpxPoints(points, "trkpt")}</trkseg></trk>`));
+
+// 240m due north in 80s, a point a second.
+const STRAIGHT_LINE_SECONDS = 80;
+const STRAIGHT_LINE = writeGpx(
+  Array.from({ length: STRAIGHT_LINE_SECONDS + 1 }, (_, s) => [0, (s * 3) / 111320, new Date(s * 1000).toISOString()]),
+);
 
 const isFinitePoint = ([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat);
 
@@ -126,16 +133,19 @@ describe("smoothRoute", () => {
     expect(smoothed[0]).toEqual(route[0]);
     expect(smoothed.every(isFinitePoint)).toBe(true);
   });
-});
 
-describe("getPercentages", () => {
-  test("goes from 0 to 100 including the last segment", () => {
-    const pct = getPercentages([[0, 0], [0.001, 0], [0.002, 0], [0.004, 0]]);
-    expect(pct).toHaveLength(4);
-    expect(pct[0]).toBe(0);
-    expect(pct[1]).toBeCloseTo(25);
-    expect(pct[2]).toBeCloseTo(50);
-    expect(pct[3]).toBeCloseTo(100);
+  test("follows the path: an out-and-back inside one 50m segment isn't cut", () => {
+    // 20m north and back in 10s.
+    const points = [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0].map((i) => [0, i * 4 * M]);
+    const smoothed = smoothRoute(interpolateRoute(points, points.map((_, s) => s), 0.05));
+    expect(pathLength(smoothed)).toBeCloseTo(40, 0);
+    expect(Math.max(...smoothed.map(([, lat]) => lat / M))).toBeCloseTo(20, 0);
+    expect(smoothed[smoothed.length - 1]).toEqual(points[points.length - 1]);
+  });
+
+  test("a twisty trail keeps its length", () => {
+    const original = pathLength(getRoute(TRAIL, "00:00").route);
+    expect(original / pathLength(getRoute(TRAIL, "05:30").route)).toBeCloseTo(1, 2);
   });
 });
 
@@ -254,15 +264,21 @@ describe("getRoute", () => {
   });
 
   test("real run: same finish time with elevation", () => {
-    const run = path.join(__dirname, "example-routes", "Afternoon_Run.gpx");
-    const flat = getRoute(run, "05:30").route.length;
-    expect(getRoute(run, "05:30", true).route.length / flat).toBeCloseTo(1, 2);
+    const flat = getRoute(TRAIL, "05:30").route.length;
+    expect(getRoute(TRAIL, "05:30", true).route.length / flat).toBeCloseTo(1, 2);
   });
 
   test("original pace gives a point every 50ms", () => {
     const { route } = getRoute(STRAIGHT_LINE, "00:00");
     expect(route.length).toBeCloseTo(STRAIGHT_LINE_SECONDS / 0.05 + 1, -1);
     expect(route.every(isFinitePoint)).toBe(true);
+  });
+
+  test("rounds coordinates to 7 decimals (~1cm) to keep the response small", () => {
+    for (const pace of ["00:00", "05:30"]) {
+      const { route } = getRoute(TRAIL, pace);
+      expect(route.flat().every((x) => Math.round(x * 1e7) / 1e7 === x)).toBe(true);
+    }
   });
 
   test("set pace", () => {

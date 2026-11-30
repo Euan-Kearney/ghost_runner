@@ -21,7 +21,7 @@ function upload(filename, contents, fields = {}) {
   return fetch(`${base}/api/runs/upload`, { method: "POST", body: form });
 }
 
-const gpx = fs.readFileSync(path.join(__dirname, "example-routes", "straight_line.gpx"));
+const gpx = fs.readFileSync(path.join(__dirname, "example-routes", "mt_coot_tha_trail_run.gpx"));
 
 test("returns a route for a valid upload", async () => {
   const res = await upload("run.gpx", gpx, { pace: "00:00" });

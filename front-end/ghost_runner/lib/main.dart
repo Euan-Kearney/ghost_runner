@@ -15,9 +15,6 @@ const apiUrl = String.fromEnvironment(
   'API_URL',
   defaultValue: 'http://localhost:3000',
 );
-const tick = Duration(
-  milliseconds: 50,
-); // must match TICK_SECONDS on the server
 
 const neon = Color(0xFF39FF14);
 const _surface = Color(0xFF0E0E0E);

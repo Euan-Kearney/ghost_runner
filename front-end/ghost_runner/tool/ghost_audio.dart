@@ -10,10 +10,8 @@ import 'dart:typed_data';
 import 'package:ghost_runner/run_math.dart';
 
 const rate = 44100;
-const tick = Duration(
-  milliseconds: 50,
-); // the app updates audio every 50ms tick
-const tickSamples = rate * 50 ~/ 1000;
+final tickSamples =
+    rate * tick.inMilliseconds ~/ 1000; // the app updates audio once a tick
 
 /// `--key=value` / `--flag` command-line options.
 Map<String, String> parseArgs(List<String> argv) => {
@@ -148,7 +146,7 @@ Future<Float32List> _decode(Uri file, {int channels = 1}) async {
   return (gain(2), gain(-2));
 }
 
-/// RBJ biquad low-pass with Q 0.707, matching the resonance main.dart sets.
+/// RBJ biquad low-pass with Q 0.707, matching the resonance run_page.dart sets.
 class _LowPass {
   double _b0 = 1, _b1 = 0, _b2 = 0, _a1 = 0, _a2 = 0;
   double _x1 = 0, _x2 = 0, _y1 = 0, _y2 = 0;

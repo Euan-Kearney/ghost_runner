@@ -36,8 +36,8 @@ void main() {
     test('starts at the device location', () {
       expect(walkToStartPoint(from, start, 0), from);
     });
-    test('walks straight towards the start at walking speed', () {
-      final p = walkToStartPoint(from, start, 50 / walkingSpeed);
+    test('walks straight towards the start at walkToStartSpeed', () {
+      final p = walkToStartPoint(from, start, 50 / walkToStartSpeed);
       expect(p[0], 0);
       expect(p[1], closeTo(5 * tenMetresLat, 1e-9));
     });
@@ -154,7 +154,16 @@ void main() {
     for (final pace in ['', '05:30', '5:30', '12:00', ' 06:15 ']) {
       test('accepts "$pace"', () => expect(isValidPace(pace), isTrue));
     }
-    for (final pace in ['abc', '5:75', '5', '05:3', '-5:00', '00:00x']) {
+    for (final pace in [
+      'abc',
+      '5:75',
+      '5',
+      '05:3',
+      '-5:00',
+      '00:00x',
+      '00:00',
+      '0:00',
+    ]) {
       test('rejects "$pace"', () => expect(isValidPace(pace), isFalse));
     }
   });
@@ -319,8 +328,33 @@ void main() {
     });
   });
 
+  group('easeGap', () {
+    test('starts at the first reading', () => expect(easeGap(null, 30), 30));
+    test('moves 5% of the way each tick', () {
+      expect(easeGap(10, 30), closeTo(11, 1e-9));
+    });
+    test('reaches most of a jump in about a second (20 ticks)', () {
+      double? gap = 0;
+      for (var i = 0; i < 20; i++) {
+        gap = easeGap(gap, 100);
+      }
+      expect(gap, inInclusiveRange(60, 70));
+    });
+  });
+
+  group('newSide', () {
+    test('re-picks once the ghost moves 20m away', () {
+      expect(newSide(19, 20), isTrue);
+      expect(newSide(-19, -21), isTrue);
+    });
+    test('keeps the side while close or while staying away', () {
+      expect(newSide(5, 10), isFalse);
+      expect(newSide(25, 30), isFalse);
+      expect(newSide(25, 15), isFalse);
+    });
+  });
+
   group('dummyRunnerTick', () {
-    const tick = Duration(milliseconds: 50);
     // Seconds into the ghost's route the runner has reached.
     double at(int s) => dummyRunnerTick(s, tick, 100000) * 0.05;
 

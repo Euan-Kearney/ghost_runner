@@ -4,7 +4,7 @@
 /// the app. Builds the route with back-end/process_route.js, so needs node (with
 /// back-end's npm packages installed) and ffmpeg on PATH; the server needn't run.
 ///
-///   dart run tool/dummy_run.dart --gpx=../../back-end/example-routes/Afternoon_Run.gpx --pace=05:30
+///   dart run tool/dummy_run.dart --gpx=../../back-end/example-routes/mt_coot_tha_trail_run.gpx --pace=05:30
 ///
 /// Options:
 ///   --gpx=FILE      the route (required)
@@ -63,7 +63,7 @@ Future<void> _render(List<String> argv) async {
       ? route.length
       : min(route.length, (seconds * 1000 / tick.inMilliseconds).ceil());
 
-  // Same per-tick steps as _onTick and _simulateRunner in main.dart.
+  // Same per-tick steps as _onTick and _simulateRunner in run_page.dart.
   final along = distanceAlong(route);
   final tracker = WaypointTracker(waypoints(route, along));
   final random = Random();
@@ -74,11 +74,8 @@ Future<void> _render(List<String> argv) async {
     final elapsed = tick * i;
     final p = route[dummyRunnerTick(elapsed.inSeconds, tick, route.length)];
     tracker.update(p[1], p[0]);
-    final raw = along[i] - tracker.metres;
-    final gap = prev == null ? raw : prev + (raw - prev) * 0.05;
-    if (gap.abs() >= 20 && (prev ?? 0).abs() < 20) {
-      side = random.nextBool() ? 1 : -1;
-    }
+    final gap = easeGap(prev, along[i] - tracker.metres);
+    if (newSide(prev, gap)) side = random.nextBool() ? 1 : -1;
     prev = gap;
     gaps.add((gap, side));
   }

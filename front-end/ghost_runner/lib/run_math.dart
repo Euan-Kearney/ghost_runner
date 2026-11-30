@@ -1,5 +1,8 @@
 import 'dart:math';
 
+/// One step of the ghost's route. Must match TICK_SECONDS in back-end/process_route.js.
+const tick = Duration(milliseconds: 50);
+
 const double _earthRadius = 6371000;
 double _rad(double deg) => deg * pi / 180;
 
@@ -41,11 +44,10 @@ double heartbeatVolume(double gap) => getVolume([0, gap], range: 20);
 double lowPassCutoff(List<double> offset) =>
     16000 * pow(2000 / 16000, _behind(offset)).toDouble();
 
-/// Volume multiplier: 1 when the ghost is ahead, up to [boost] dead behind, so
-/// a ghost on your heels sounds close despite the muffling.
+/// Volume multiplier: 1 when the ghost is ahead, up to 2 dead behind, so a
+/// ghost on your heels sounds close despite the muffling.
 /// Above 1 is fine: SoLoud doesn't clamp volume, and the sounds peak at -6dB.
-double behindGain(List<double> offset, {double boost = 2}) =>
-    1 + (boost - 1) * _behind(offset);
+double behindGain(List<double> offset) => 1 + _behind(offset);
 
 /// 0 when [offset] is dead ahead (or on top of the runner) .. 1 dead behind.
 double _behind(List<double> offset) {
@@ -60,10 +62,10 @@ double bearing(double lat1, double lon1, double lat2, double lon2) {
   return (atan2(east, north) * 180 / pi + 360) % 360;
 }
 
-/// Empty means "use the original run's pace"; otherwise m:ss or mm:ss per km.
-/// Must match parseSpeed in back-end/process_route.js.
+/// Empty means "use the original run's pace"; otherwise m:ss or mm:ss per km,
+/// not zero. Must match parseSpeed in back-end/process_route.js.
 bool isValidPace(String pace) =>
-    RegExp(r'^(\d{1,2}:[0-5]\d)?$').hasMatch(pace.trim());
+    RegExp(r'^((?!0?0:00$)\d{1,2}:[0-5]\d)?$').hasMatch(pace.trim());
 
 /// Average time per kilometre to cover [metres] in [time]; null if [metres] is 0.
 Duration? pacePerKm(Duration time, double metres) => metres > 0
@@ -247,6 +249,16 @@ class Glide {
   }
 }
 
+/// Eases the gap (metres the ghost is ahead) towards a new [raw] reading over
+/// ~1s of ticks, so 1Hz GPS fixes don't make the sound jump.
+double easeGap(double? prev, double raw) =>
+    prev == null ? raw : prev + (raw - prev) * 0.05;
+
+/// Whether to re-pick the ear the ghost passes: it has just moved 20m away,
+/// too far off for the switch to be heard.
+bool newSide(double? prev, double gap) =>
+    gap.abs() >= 20 && (prev ?? 0).abs() < 20;
+
 /// How far to the side of the runner the ghost's sound passes, in metres.
 const passingSide = 1.5;
 
@@ -257,9 +269,8 @@ List<double> ghostOffset(double gap, int side) => [side * passingSide, gap];
 
 /// Spots overtakes from the gap (metres the ghost is ahead along the route).
 class OvertakeDetector {
-  OvertakeDetector({this.cooldown = const Duration(seconds: 5)});
+  static const cooldown = Duration(seconds: 5);
 
-  final Duration cooldown;
   bool? _announced; // was the ghost ahead at the last overtake (or the start)
   Duration? _last;
 
@@ -389,8 +400,9 @@ int dummyRunnerTick(
   return (t * 1000 / tick.inMilliseconds).round().clamp(0, routeLength - 1);
 }
 
-/// Walking speed (m/s) of the simulated walk to the start.
-const walkingSpeed = 5;
+/// Speed (m/s) of the simulated walk to the start: brisker than walking, so
+/// desk tests don't wait long.
+const walkToStartSpeed = 5;
 
 /// Where a dummy runner walking in a straight line from [from] to [start]
 /// (both `[lon, lat]`) is after [seconds], stopping at the start.
@@ -400,7 +412,9 @@ List<double> walkToStartPoint(
   double seconds,
 ) {
   final distance = metresTo(from[1], from[0], start);
-  final f = distance == 0 ? 1.0 : min(1.0, walkingSpeed * seconds / distance);
+  final f = distance == 0
+      ? 1.0
+      : min(1.0, walkToStartSpeed * seconds / distance);
   return [
     from[0] + (start[0] - from[0]) * f,
     from[1] + (start[1] - from[1]) * f,
