@@ -579,4 +579,31 @@ void main() {
       expect(splits([], ghostAlong, second), isEmpty);
     });
   });
+
+  group('ghostFromTrace', () {
+    // 500m north, a waypoint every 5m.
+    final points = [
+      for (var k = 0; k <= 100; k++) [0.0, k * 5 / 111195],
+    ];
+    double metres(List<double> p) => p[1] * 111195;
+
+    test('replays the run tick by tick, from the start to the finish', () {
+      final ghost = ghostFromTrace([(10, 50), (20, 50), (100, 500)], points);
+      expect(tick * ghost.length, const Duration(seconds: 100));
+      expect(ghost.first, points.first);
+      expect(ghost.last, points.last);
+      expect(metres(ghost[100]), closeTo(25, 0.1)); // 5s: from the start
+      expect(metres(ghost[300]), closeTo(50, 0.1)); // 15s: standing still
+      expect(
+        metres(ghost[1200]),
+        closeTo(275, 0.5),
+      ); // 60s: halfway from 50m to 500m
+    });
+
+    test('stretches a trace that stops short to finish at the finish', () {
+      final ghost = ghostFromTrace([(50, 245), (100, 490)], points);
+      expect(ghost.last, points.last);
+      expect(metres(ghost[1000]), closeTo(250, 0.5));
+    });
+  });
 }

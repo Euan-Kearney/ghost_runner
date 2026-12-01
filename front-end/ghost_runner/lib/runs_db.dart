@@ -10,6 +10,7 @@ import 'run_math.dart';
 class RunSource {
   const RunSource({
     required this.fileName,
+    this.name = '',
     required this.gpx,
     required this.hasTimestamps,
     required this.pace,
@@ -17,6 +18,8 @@ class RunSource {
   });
 
   final String fileName;
+  final String
+  name; // typed at upload, '' = keep the route's name (the file name for a new one)
   final String gpx; // the file's text
   final bool hasTimestamps;
   final String pace; // the ghost's mm:ss per km, '' for the original run's pace
@@ -135,16 +138,22 @@ Future<void> saveRun(
       whereArgs: [source.gpx],
       limit: 1,
     );
+    final name = source.name.trim();
     final int id;
     if (found.isNotEmpty) {
       id = found.first['id'] as int;
+      if (name.isNotEmpty) {
+        await txn.update(
+          'routes',
+          {'name': name},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
     } else {
       final along = distanceAlong(route);
       id = await txn.insert('routes', {
-        'name': source.fileName.replaceFirst(
-          RegExp(r'\.gpx$', caseSensitive: false),
-          '',
-        ),
+        'name': name.isNotEmpty ? name : defaultRouteName(source.fileName),
         'gpx': source.gpx,
         'points': jsonEncode([
           for (final p in waypoints(route, along))
@@ -173,6 +182,21 @@ Future<void> saveRun(
     // fetch it when the route page opens if that turns out to matter.
     debugPrint('Original run not saved: $e');
   }
+}
+
+/// A route's name when none is typed: the GPX file name without `.gpx`.
+String defaultRouteName(String fileName) =>
+    fileName.replaceFirst(RegExp(r'\.gpx$', caseSensitive: false), '');
+
+/// Renames a saved route; a blank [name] changes nothing.
+Future<void> renameRoute(int id, String name) async {
+  if (name.trim().isEmpty) return;
+  await (await runsDb()).update(
+    'routes',
+    {'name': name.trim()},
+    where: 'id = ?',
+    whereArgs: [id],
+  );
 }
 
 /// All saved routes, newest first.
@@ -252,6 +276,36 @@ Future<List<List<double>>> routePoints(int routeId) async {
     whereArgs: [routeId],
   );
   return toPoints(jsonDecode(row['points'] as String) as List);
+}
+
+/// The route's GPX file, to race it again.
+Future<String> routeGpx(int routeId) async {
+  final [row] = await (await runsDb()).query(
+    'routes',
+    columns: ['gpx'],
+    where: 'id = ?',
+    whereArgs: [routeId],
+  );
+  return row['gpx'] as String;
+}
+
+/// The PB's (fastest attempt's) (seconds, metres along) about once a second, for the
+/// ghost to replay; null if no attempt has a trace.
+Future<List<(double, double)>?> pbTrace(int routeId) async {
+  final rows = await (await runsDb()).query(
+    'attempts',
+    columns: ['trace'],
+    where: "route_id = ? AND trace != '[]'",
+    whereArgs: [routeId],
+    orderBy: 'time_ms',
+    limit: 1,
+  );
+  if (rows.isEmpty) return null;
+  return [
+    for (final [num t, num m, _, _]
+        in jsonDecode(rows.first['trace'] as String) as List)
+      (t.toDouble(), m.toDouble()),
+  ];
 }
 
 /// The GPX file's own run: the ghost's [route] at the original pace, as if raced by itself.

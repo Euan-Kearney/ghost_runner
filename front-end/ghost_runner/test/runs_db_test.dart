@@ -174,4 +174,85 @@ void main() {
     expect(gpxStartTime(gpx), DateTime.utc(2026, 3, 4, 7, 8, 9));
     expect(gpxStartTime('<gpx><trk/></gpx>'), isNull);
   });
+
+  test(
+    'a name given at upload names the route, blank keeps the file name',
+    () async {
+      RunSource named(String name) => RunSource(
+        fileName: 'Park loop.gpx',
+        name: name,
+        gpx: gpx,
+        hasTimestamps: false,
+        pace: '05:30',
+        elevation: false,
+      );
+      await saveRun(named('  '), route, null, attempt(40), () async => null);
+      expect((await savedRoutes()).single.name, 'Park loop');
+      // Racing the same GPX again under a new name renames the route.
+      await saveRun(
+        named(' Sunday 5k '),
+        route,
+        null,
+        attempt(41),
+        () async => null,
+      );
+      expect((await savedRoutes()).single.name, 'Sunday 5k');
+      await saveRun(named(''), route, null, attempt(42), () async => null);
+      expect((await savedRoutes()).single.name, 'Sunday 5k');
+    },
+  );
+
+  test('a saved route gives its GPX and its PB trace for a race', () async {
+    await saveRun(
+      source(timestamps: false),
+      route,
+      null,
+      attempt(60),
+      () async => null,
+    );
+    final id = (await savedRoutes()).single.id;
+    expect(await routeGpx(id), gpx);
+    final fastest = Attempt(
+      ranAt: DateTime(2026),
+      time: const Duration(seconds: 40),
+      ghostTime: const Duration(seconds: 50),
+      metres: 499.5,
+      splits: const [],
+      trace: const [(0, 0, 0, 0), (20, 250, 0, 0), (40, 499.5, 0, 0)],
+    );
+    await saveRun(source(), route, null, fastest, () async => null);
+    expect(await pbTrace(id), [(0, 0), (20, 250), (40, 499.5)]);
+  });
+
+  test('no PB trace without attempts that have one', () async {
+    await saveRun(
+      source(timestamps: false),
+      route,
+      null,
+      Attempt(
+        ranAt: DateTime(2026),
+        time: const Duration(seconds: 40),
+        ghostTime: const Duration(seconds: 50),
+        metres: 499.5,
+        splits: const [],
+      ),
+      () async => null,
+    );
+    expect(await pbTrace((await savedRoutes()).single.id), isNull);
+  });
+
+  test('renameRoute renames, ignoring blank names', () async {
+    await saveRun(
+      source(timestamps: false),
+      route,
+      null,
+      attempt(40),
+      () async => null,
+    );
+    final id = (await savedRoutes()).single.id;
+    await renameRoute(id, ' River path ');
+    expect((await savedRoutes()).single.name, 'River path');
+    await renameRoute(id, '   ');
+    expect((await savedRoutes()).single.name, 'River path');
+  });
 }

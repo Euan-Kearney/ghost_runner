@@ -117,6 +117,8 @@ class NeonButton extends StatelessWidget {
         onPressed: onPressed,
         style: FilledButton.styleFrom(
           shape: const CircleBorder(),
+          // Black ring so the button stands out over the bar chart and map.
+          side: const BorderSide(color: Colors.black, width: 6),
           backgroundColor: color,
           foregroundColor: Colors.black,
           disabledBackgroundColor: _outline,
@@ -215,8 +217,13 @@ class HomePage extends StatelessWidget {
   }
 }
 
+/// Upload a GPX and race its ghost; or, given a saved [routeId], race that route again
+/// (no upload or name, plus Race PB).
 class UploadPage extends StatefulWidget {
-  const UploadPage({super.key});
+  const UploadPage({super.key, this.routeId, this.routeName = ''});
+
+  final int? routeId;
+  final String routeName;
 
   @override
   State<UploadPage> createState() => _UploadPageState();
@@ -224,6 +231,7 @@ class UploadPage extends StatefulWidget {
 
 class _UploadPageState extends State<UploadPage> {
   final _paceController = TextEditingController();
+  final _nameController = TextEditingController();
   bool _dummyRoute = false;
   bool _walkToStart = false;
   bool _adjustElevation = false;
@@ -240,6 +248,41 @@ class _UploadPageState extends State<UploadPage> {
   bool _loading = false;
   String? _error;
   int _requestId = 0; // only the latest upload may update the state
+  // Saved route only: the ghost replays the PB's trace on the route's waypoints.
+  bool _racePb = false;
+  List<(double, double)>? _pbTrace; // null: no PB with a trace yet
+  List<List<double>>? _points;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.routeId case final id?) _loadSaved(id);
+  }
+
+  /// A saved route: its GPX stands in for the picked file.
+  Future<void> _loadSaved(int id) async {
+    try {
+      final (gpx, pb, points) = await (
+        routeGpx(id),
+        pbTrace(id),
+        routePoints(id),
+      ).wait;
+      if (!mounted) return;
+      final bytes = utf8.encode(gpx);
+      _file = PlatformFile(
+        name: '${widget.routeName}.gpx',
+        size: bytes.length,
+        bytes: bytes,
+      );
+      _pbTrace = pb;
+      _points = points;
+    } catch (e) {
+      debugPrint('Load saved route: $e');
+      if (mounted) setState(() => _error = "Couldn't load the saved route");
+      return;
+    }
+    await _loadRoute();
+  }
 
   String get _pace => _paceController.text.trim();
   bool get _elevation => _adjustElevation && _pace.isNotEmpty;
@@ -248,6 +291,7 @@ class _UploadPageState extends State<UploadPage> {
   @override
   void dispose() {
     _paceController.dispose();
+    _nameController.dispose();
     super.dispose();
   }
 
@@ -314,13 +358,17 @@ class _UploadPageState extends State<UploadPage> {
   }
 
   Future<void> _go() async {
-    if (!isValidPace(_pace) || (_noTimestamps && _pace.isEmpty)) {
-      setState(() => _paceError = true);
-      return;
+    final pb = _racePb ? _pbTrace : null;
+    if (pb == null) {
+      if (!isValidPace(_pace) || (_noTimestamps && _pace.isEmpty)) {
+        setState(() => _paceError = true);
+        return;
+      }
+      // Pace or elevation changed since upload: rebuild the route first.
+      if (_loadedKey != _routeKey) await _loadRoute();
     }
-    // Pace or elevation changed since upload: rebuild the route first.
-    if (_loadedKey != _routeKey) await _loadRoute();
-    final route = _route, file = _file;
+    final route = pb != null ? ghostFromTrace(pb, _points!) : _route;
+    final file = _file;
     if (route == null || file == null || !mounted) return;
     await Navigator.push(
       context,
@@ -329,9 +377,10 @@ class _UploadPageState extends State<UploadPage> {
           route: route,
           source: RunSource(
             fileName: file.name,
+            name: _nameController.text,
             gpx: utf8.decode(file.bytes!, allowMalformed: true),
             hasTimestamps: !_noTimestamps,
-            pace: _pace,
+            pace: pb != null ? 'PB' : _pace,
             elevation: _elevation,
           ),
           elevationGain: _elevationGain,
@@ -347,7 +396,13 @@ class _UploadPageState extends State<UploadPage> {
     final colors = Theme.of(context).colorScheme;
     final paceValid = isValidPace(_pace);
     final paceSet = paceValid && _pace.isNotEmpty;
-    final canStart = _file != null && _error == null && !_loading;
+    final pb = _pbTrace;
+    // Racing the PB needs no server, so a server error doesn't stop it.
+    final canStart =
+        _file != null &&
+        !_loading &&
+        (_error == null || (_racePb && pb != null));
+    final saved = widget.routeId != null;
 
     return Scaffold(
       appBar: AppBar(backgroundColor: Colors.transparent),
@@ -371,37 +426,81 @@ class _UploadPageState extends State<UploadPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ...appHeader,
-                        Card(
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              16,
-                              8,
-                              12,
-                              8,
-                            ),
-                            leading: const Icon(Icons.route, color: neon),
-                            title: Text(
-                              _file?.name ?? 'No route selected',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: switch (_routeSummary()) {
-                              final s? => Text(s),
-                              null => null,
-                            },
-                            trailing: _loading
-                                ? const SizedBox.square(
-                                    dimension: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : OutlinedButton.icon(
-                                    onPressed: _pickFile,
-                                    icon: const Icon(Icons.upload_file),
-                                    label: const Text('GPX'),
-                                  ),
+                        if (saved) ...[
+                          Text(
+                            widget.routeName,
+                            textAlign: TextAlign.center,
+                            style: neonText(30),
                           ),
-                        ),
+                          const SizedBox(height: 16),
+                          Card(
+                            child: SwitchListTile(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              secondary: const Icon(Icons.emoji_events),
+                              title: const Text('Race PB'),
+                              subtitle: Text(
+                                pb == null
+                                    ? 'No PB to race yet'
+                                    : 'Ghost runs your PB, ${formatDuration(Duration(milliseconds: (pb.last.$1 * 1000).round()))}',
+                              ),
+                              value: _racePb && pb != null,
+                              onChanged: pb == null
+                                  ? null
+                                  : (v) => setState(() {
+                                      _racePb = v;
+                                      if (v) _paceController.clear();
+                                      _paceError = false;
+                                    }),
+                            ),
+                          ),
+                        ] else ...[
+                          Card(
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.fromLTRB(
+                                16,
+                                8,
+                                12,
+                                8,
+                              ),
+                              leading: const Icon(Icons.route, color: neon),
+                              title: Text(
+                                _file?.name ?? 'No route selected',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: switch (_routeSummary()) {
+                                final s? => Text(s),
+                                null => null,
+                              },
+                              trailing: _loading
+                                  ? const SizedBox.square(
+                                      dimension: 24,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : OutlinedButton.icon(
+                                      onPressed: _pickFile,
+                                      icon: const Icon(Icons.upload_file),
+                                      label: const Text('GPX'),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextField(
+                            controller: _nameController,
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: InputDecoration(
+                              labelText: 'Run name (optional)',
+                              hintText: _file == null
+                                  ? null
+                                  : defaultRouteName(_file!.name),
+                              prefixIcon: const Icon(Icons.edit),
+                              helperText: 'Leave blank to use the file name',
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 16),
                         Focus(
                           onFocusChange: (focused) {
@@ -409,6 +508,7 @@ class _UploadPageState extends State<UploadPage> {
                           },
                           child: TextField(
                             controller: _paceController,
+                            enabled: !_racePb,
                             keyboardType: TextInputType.datetime,
                             onChanged: (_) {
                               setState(() => _paceError = false);
@@ -418,7 +518,9 @@ class _UploadPageState extends State<UploadPage> {
                               labelText: 'Ghost pace (min/km)',
                               hintText: '05:30',
                               prefixIcon: const Icon(Icons.speed),
-                              helperText: _noTimestamps
+                              helperText: _racePb
+                                  ? 'Racing your PB'
+                                  : _noTimestamps
                                   ? 'GPX file has no timestamps, so enter a pace instead'
                                   : 'Leave blank to match the original run',
                               errorText: !_paceError

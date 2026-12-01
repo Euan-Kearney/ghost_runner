@@ -13,7 +13,7 @@ class PreviousRunsPage extends StatefulWidget {
 }
 
 class _PreviousRunsPageState extends State<PreviousRunsPage> {
-  late final Future<List<SavedRoute>> _routes = savedRoutes();
+  Future<List<SavedRoute>> _routes = savedRoutes();
   String _query = '';
 
   @override
@@ -98,12 +98,20 @@ class _PreviousRunsPageState extends State<PreviousRunsPage> {
                                   Text('PB', style: muted),
                                 ],
                               ),
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => RoutePage(route: r),
-                                ),
-                              ),
+                              onTap: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => RoutePage(route: r),
+                                  ),
+                                );
+                                // It may have been renamed.
+                                if (!mounted) return;
+                                // A block, not `=>`: setState rejects a callback returning a Future.
+                                setState(() {
+                                  _routes = savedRoutes();
+                                });
+                              },
                             ),
                           ),
                         ),
@@ -132,6 +140,38 @@ class RoutePage extends StatefulWidget {
 class _RoutePageState extends State<RoutePage> {
   late final Future<List<Attempt>> _attempts = attemptsOf(widget.route.id);
   bool _byTime = true; // fastest first, else newest first
+  late String _name = widget.route.name;
+
+  Future<void> _rename() async {
+    // No controller: disposing one here would break the dialog's closing animation.
+    var typed = _name;
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rename run'),
+        content: TextFormField(
+          initialValue: _name,
+          onChanged: (v) => typed = v,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          onFieldSubmitted: (v) => Navigator.pop(context, v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, typed),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty) return;
+    await renameRoute(widget.route.id, name);
+    if (mounted) setState(() => _name = name.trim());
+  }
 
   Future<void> _preview() async {
     final points = await routePoints(widget.route.id);
@@ -167,10 +207,22 @@ class _RoutePageState extends State<RoutePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    route.name,
-                    textAlign: TextAlign.center,
-                    style: neonText(30),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _name,
+                          textAlign: TextAlign.center,
+                          style: neonText(30),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _rename,
+                        icon: const Icon(Icons.edit),
+                        tooltip: 'Rename',
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -233,10 +285,33 @@ class _RoutePageState extends State<RoutePage> {
                   ),
                   const SizedBox(height: 16),
                   FilledButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => UploadPage(
+                          routeId: widget.route.id,
+                          routeName: _name,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.directions_run),
+                    label: const Text('Race the ghost'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(56),
+                      textStyle: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
                     onPressed: _preview,
                     icon: const Icon(Icons.map),
                     label: const Text('Preview route'),
-                    style: FilledButton.styleFrom(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: neon,
+                      side: const BorderSide(color: neon, width: 2),
                       minimumSize: const Size.fromHeight(56),
                       textStyle: const TextStyle(
                         fontSize: 18,

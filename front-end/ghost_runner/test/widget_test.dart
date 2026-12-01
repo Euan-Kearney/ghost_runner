@@ -83,7 +83,10 @@ void main() {
         'noElevation': true,
       },
       () async {
-        await tester.enterText(find.byType(TextField), '5:30');
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Ghost pace (min/km)'),
+          '5:30',
+        );
         await tester.pumpAndSettle();
 
         expect(elevationToggle(tester).onChanged, isNull);
@@ -108,7 +111,10 @@ void main() {
       expect(find.text(error), findsOneWidget);
       expect(find.byType(RunPage), findsNothing);
 
-      await tester.enterText(find.byType(TextField), '5:30');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Ghost pace (min/km)'),
+        '5:30',
+      );
       await tester.pumpAndSettle();
       expect(find.text(error), findsNothing);
     });
@@ -152,7 +158,10 @@ void main() {
   ) async {
     await openUpload(tester);
 
-    await tester.enterText(find.byType(TextField), '5:3');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Ghost pace (min/km)'),
+      '5:3',
+    );
     await tester.pump();
     expect(find.textContaining('mm:ss'), findsNothing);
 
@@ -160,7 +169,10 @@ void main() {
     await tester.pump();
     expect(find.textContaining('mm:ss'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), '5:30');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Ghost pace (min/km)'),
+      '5:30',
+    );
     await tester.pump();
     expect(find.textContaining('mm:ss'), findsNothing);
   });
@@ -175,7 +187,10 @@ void main() {
         ],
       },
       () async {
-        await tester.enterText(find.byType(TextField), '5:3');
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Ghost pace (min/km)'),
+          '5:3',
+        );
         await tester.pump();
         expect(find.textContaining('mm:ss'), findsNothing);
 
@@ -196,11 +211,17 @@ void main() {
 
     expect(toggle().onChanged, isNull);
 
-    await tester.enterText(find.byType(TextField), '5:30');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Ghost pace (min/km)'),
+      '5:30',
+    );
     await tester.pump();
     expect(toggle().onChanged, isNotNull);
 
-    await tester.enterText(find.byType(TextField), '5:99');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Ghost pace (min/km)'),
+      '5:99',
+    );
     await tester.pump();
     expect(toggle().onChanged, isNull);
   });

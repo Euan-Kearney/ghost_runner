@@ -150,6 +150,34 @@ List<double> pointAt(
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
+/// The ghost's route (a `[lon, lat]` per [tick]) replaying a saved run: its [trace] of
+/// (seconds, metres along) placed on the route's [waypoints]. Metres are scaled so the
+/// last sample lands on the finish, in case the trace and waypoints differ slightly in length.
+List<List<double>> ghostFromTrace(
+  List<(double, double)> trace,
+  List<List<double>> waypoints, {
+  double spacing = waypointSpacing,
+}) {
+  final samples = [if (trace.first.$1 > 0) (0.0, 0.0), ...trace];
+  final end = samples.last.$1;
+  final scale = (waypoints.length - 1) * spacing / samples.last.$2;
+  final ticks = max(2, (end * 1000 / tick.inMilliseconds).round());
+  final ghost = <List<double>>[];
+  var j = 0;
+  for (var i = 0; i < ticks; i++) {
+    // Spread the ticks over the whole run so the last one is at the finish.
+    final t = end * i / (ticks - 1);
+    while (j < samples.length - 2 && samples[j + 1].$1 <= t) {
+      j++;
+    }
+    final (t0, m0) = samples[j];
+    final (t1, m1) = samples[j + 1];
+    final m = t1 > t0 ? m0 + (m1 - m0) * (t - t0) / (t1 - t0) : m1;
+    ghost.add(pointAt(waypoints, m * scale, spacing: spacing));
+  }
+  return ghost;
+}
+
 /// [waypoints] split [metres] along into the stretch covered and the stretch
 /// to go, both including the point at [metres] so the two lines meet.
 (List<List<double>>, List<List<double>>) splitAt(
