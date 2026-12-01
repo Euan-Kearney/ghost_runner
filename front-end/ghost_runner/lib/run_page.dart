@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 
 import 'main.dart';
 import 'run_math.dart';
+import 'runs_db.dart';
 
 /// iOS needs to be told to keep GPS running with the screen locked
 /// (pairs with UIBackgroundModes `location` in ios/Runner/Info.plist).
@@ -30,17 +32,21 @@ class RunPage extends StatefulWidget {
     super.key,
     required this.route,
     required this.dummy,
+    this.source,
     this.elevationGain,
     this.walkToStart = false,
-    this.preview = true,
+    this.previewOnly = false,
   });
 
   final List<List<double>> route; // ghost positions, one per 50ms tick
+  final RunSource?
+  source; // the GPX it came from, to save the result (null: not saved)
   final bool dummy;
   final bool walkToStart;
   final num?
   elevationGain; // metres climbed, null when the GPX has no elevation
-  final bool preview; // start on the route preview (Retry skips it)
+  // Just the preview of a saved route: no ghost, so [route] is any points along it.
+  final bool previewOnly;
 
   /// How long the ghost takes to run the route.
   Duration get ghostTime => tick * route.length;
@@ -82,25 +88,18 @@ class _RunPageState extends State<RunPage> {
   late int _side = _random.nextBool()
       ? 1
       : -1; // ear the ghost passes: 1 right, -1 left
-  late bool _previewing =
-      widget.preview; // showing the whole route, before the start check
+  bool _previewing = true; // showing the whole route, before the start check
   bool _waiting =
       false; // loaded, waiting for the runner to reach the start and press Ready
   int? _countdown; // seconds left before the start, null once running
   final _runTime = Stopwatch(); // run time, stopped while paused
   Duration _elapsed = Duration.zero;
-  // (seconds, metres along) about once a second, for the results.
-  final _samples = <(double, double)>[];
+  // (seconds, metres along, lat, lon) about once a second, for the results.
+  final _trace = <(double, double, double, double)>[];
   int _ghostPasses = 0, _runnerPasses = 0;
   late final _ghostTime = widget.ghostTime;
   int _tickIndex = 0;
   String? _error, _finished;
-
-  @override
-  void initState() {
-    super.initState();
-    if (!_previewing) _prepare();
-  }
 
   @override
   void dispose() {
@@ -354,10 +353,8 @@ class _RunPageState extends State<RunPage> {
       _tracker.update(lat, lon);
       final t = elapsed.inMilliseconds / 1000;
       if (_tracker.reached >= 0 &&
-          (_tracker.finished ||
-              _samples.isEmpty ||
-              t >= _samples.last.$1 + 1)) {
-        _samples.add((t, _tracker.metres));
+          (_tracker.finished || _trace.isEmpty || t >= _trace.last.$1 + 1)) {
+        _trace.add((t, _tracker.metres, lat, lon));
       }
       if (_tracker.finished) return _finish(elapsed);
       _runnerShown = _runnerGlide.update(_tracker.metres, elapsed);
@@ -499,11 +496,23 @@ class _RunPageState extends State<RunPage> {
       newRoute: MaterialPageRoute(
         builder: (_) => ResultsPage(
           run: widget,
-          ghostAlong: _ghostAlong,
-          time: elapsed,
-          samples: _samples,
-          ghostOvertakes: _ghostPasses,
-          runnerOvertakes: _runnerPasses,
+          attempt: Attempt(
+            ranAt: DateTime.now(),
+            time: elapsed,
+            ghostTime: _ghostTime,
+            metres: _ghostAlong.last,
+            splits: splits(
+              [for (final s in _trace) (s.$1, s.$2)],
+              _ghostAlong,
+              tick,
+            ),
+            trace: _trace,
+            dummy: widget.dummy,
+            pace: widget.source?.pace ?? '',
+            elevation: widget.source?.elevation ?? false,
+            ghostOvertakes: _ghostPasses,
+            runnerOvertakes: _runnerPasses,
+          ),
         ),
       ),
     );
@@ -588,7 +597,8 @@ class _RunPageState extends State<RunPage> {
                               label: 'Back',
                               onPressed: () => Navigator.pop(context),
                             ),
-                            NeonButton(label: 'Next', onPressed: _next),
+                            if (!widget.previewOnly)
+                              NeonButton(label: 'Next', onPressed: _next),
                           ]
                         : [
                             if (_waiting && !over)
@@ -834,11 +844,13 @@ class _RunPageState extends State<RunPage> {
         spacing: 8,
         children: [
           Text('Route preview', style: _titleStyle),
-          ..._statRows(context, [
-            ('Distance', _km(metres), neon),
+          ...statRows(context, [
+            ('Distance', formatKm(metres), neon),
             ('Elevation gain', gain == null ? '--' : '${gain.round()} m', neon),
-            ('Ghost time', formatDuration(_ghostTime), neon),
-            ('Ghost pace', _pace(_ghostTime, metres), neon),
+            if (!widget.previewOnly) ...[
+              ('Ghost time', formatDuration(_ghostTime), neon),
+              ('Ghost pace', formatPace(_ghostTime, metres), neon),
+            ],
           ]),
         ],
       ),
@@ -870,15 +882,15 @@ class _RunPageState extends State<RunPage> {
   );
 }
 
-String _km(double metres) => '${(metres / 1000).toStringAsFixed(2)} km';
+String formatKm(double metres) => '${(metres / 1000).toStringAsFixed(2)} km';
 
-String _pace(Duration time, double metres) {
+String formatPace(Duration time, double metres) {
   final pace = pacePerKm(time, metres);
   return pace == null ? '--' : '${formatDuration(pace)} /km';
 }
 
 /// Stats two to a row: a big value in its colour over a small label.
-List<Widget> _statRows(
+List<Widget> statRows(
   BuildContext context,
   List<(String, String, Color)> stats,
 ) {
@@ -912,59 +924,230 @@ List<Widget> _statRows(
   ];
 }
 
-/// After the finish: the margin, both times and paces, the distance, overtakes
-/// and a chart of the race. Green where the runner did better, red where the ghost did.
+/// After the finish, or a saved attempt: the margin, both times and paces, the distance,
+/// overtakes and the splits. Green where the runner did better, red where the ghost did.
+/// The GPX file's own run (no ghost) shows its time, pace, distance and a chart of its splits.
 class ResultsPage extends StatefulWidget {
-  const ResultsPage({
-    super.key,
-    required this.run,
-    required this.ghostAlong,
-    required this.time,
-    required this.samples,
-    required this.ghostOvertakes,
-    required this.runnerOvertakes,
-  });
+  const ResultsPage({super.key, required this.attempt, this.run});
 
-  final RunPage run; // the run just finished, to retry it
-  final List<double> ghostAlong; // the route's distanceAlong
-  final Duration time; // the runner's finish time
-  final List<(double, double)>
-  samples; // runner's (seconds, metres along), ~1Hz
-  final int ghostOvertakes, runnerOvertakes;
+  final Attempt attempt;
+  // The run just finished, saved as the page opens. Null for an attempt opened from Previous runs.
+  final RunPage? run;
 
   @override
   State<ResultsPage> createState() => _ResultsPageState();
 }
 
 class _ResultsPageState extends State<ResultsPage> {
-  late final _splits = splits(widget.samples, widget.ghostAlong, tick);
-  bool _paceTable = false;
+  bool _showPace = false; // the pace chart, else the lead table
 
-  /// Back to the start check with the same route, so the run restarts once the runner is at the 🏁.
-  void _retry() {
-    final run = widget.run;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => RunPage(
-          route: run.route,
-          dummy: run.dummy,
-          elevationGain: run.elevationGain,
-          walkToStart: run.walkToStart,
-          preview: false,
+  @override
+  void initState() {
+    super.initState();
+    // Saved on arrival rather than on Finish, so leaving by the system back button doesn't lose the run.
+    if (widget.run?.source != null) _save();
+  }
+
+  Future<void> _save() async {
+    final run = widget.run!, source = run.source!;
+    try {
+      await saveRun(
+        source,
+        run.route,
+        run.elevationGain,
+        widget.attempt,
+        () async {
+          // The ghost already ran the original.
+          if (source.pace.isEmpty) return run.route;
+          final response = await postRoute(
+            utf8.encode(source.gpx),
+            source.fileName,
+            '',
+          );
+          if (response.statusCode != 200) return null;
+          final route =
+              (jsonDecode(response.body) as Map<String, dynamic>)['route'];
+          return route is List ? toPoints(route) : null;
+        },
+      );
+    } catch (e) {
+      debugPrint('Save run: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text("Couldn't save this run")));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.attempt;
+    return Scaffold(
+      // The buttons float over the splits, which scroll on underneath them, so more fit on screen.
+      body: SafeArea(
+        child: Stack(
+          children: [
+            ListView(
+              // Bottom: room to scroll the last split up clear of the buttons (120px).
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16 + 120 + 16),
+              children: a.original ? _original(a) : _raced(a),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 16,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 24,
+                children: [
+                  if (widget.run != null)
+                    NeonButton(
+                      label: 'Finish',
+                      // Home, not back to the upload page.
+                      onPressed: () =>
+                          Navigator.popUntil(context, (route) => route.isFirst),
+                    )
+                  else
+                    NeonButton(
+                      label: 'Back',
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final metres = widget.ghostAlong.last;
-    final ghostTime = widget.run.ghostTime, time = widget.time;
-    final won = time < ghostTime;
+  TextStyle? get _labelStyle =>
+      Theme.of(context).textTheme.labelMedium?.copyWith(color: Colors.white70);
+
+  /// When it was run, for a saved attempt (the one just run is now).
+  List<Widget> _date(Attempt a) => [
+    if (widget.run == null || a.original)
+      Text(
+        formatDate(a.ranAt),
+        textAlign: TextAlign.center,
+        style: _labelStyle,
+      ),
+    const SizedBox(height: 16),
+  ];
+
+  static String _splitLabel(int i, int count, double metres) =>
+      i == count - 1 ? 'Finish' : '${(metres / 1000).toStringAsFixed(1)} km';
+
+  /// "Pace per 200m": for each split, a bar per pace (longer = faster, the fastest
+  /// of all full width) with the pace beside it, and [legend] under the title.
+  List<Widget> _paceChart(
+    List<(String, List<(Duration, Color)>)> rows, {
+    Widget? legend,
+  }) {
+    final paces = [
+      for (final (_, bars) in rows)
+        for (final (pace, _) in bars)
+          if (pace > Duration.zero) pace.inMilliseconds,
+    ];
+    final fastest = paces.isEmpty ? 1 : paces.reduce(min);
+    const valueStyle = TextStyle(
+      fontWeight: FontWeight.w700,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    return [
+      Text(
+        'Pace per 200m',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      ?legend,
+      const SizedBox(height: 8),
+      for (final (label, bars) in rows)
+        Padding(
+          // Pairs of bars get more room between them, so each split reads as one group.
+          padding: EdgeInsets.symmetric(vertical: bars.length > 1 ? 6 : 3),
+          child: Row(
+            spacing: 8,
+            children: [
+              SizedBox(width: 56, child: Text(label, style: _labelStyle)),
+              Expanded(
+                child: Column(
+                  spacing: 3,
+                  children: [
+                    for (final (pace, color) in bars)
+                      Row(
+                        spacing: 8,
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                // A zero-length split (no time) gets no bar rather than an overlong one.
+                                widthFactor: pace > Duration.zero
+                                    ? min(1.0, fastest / pace.inMilliseconds)
+                                    : 0,
+                                child: Container(
+                                  height: 14,
+                                  decoration: BoxDecoration(
+                                    color: color,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 52,
+                            child: Text(
+                              formatDuration(pace),
+                              textAlign: TextAlign.right,
+                              style: valueStyle,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  /// The GPX file's own run: no ghost to race, so its time, pace and a chart of its splits.
+  List<Widget> _original(Attempt a) {
+    final splits = a.splits;
+    return [
+      Text(
+        'Original run',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge?.copyWith(color: neon),
+      ),
+      ..._date(a),
+      ...statRows(context, [
+        ('Time', formatDuration(a.time), neon),
+        ('Pace', formatPace(a.time, a.metres), neon),
+        ('Distance', formatKm(a.metres), Colors.white),
+      ]),
+      const SizedBox(height: 24),
+      ..._paceChart([
+        for (final (i, (metres, _, pace, _)) in splits.indexed)
+          (_splitLabel(i, splits.length, metres), [(pace, neon)]),
+      ]),
+    ];
+  }
+
+  /// A race against the ghost.
+  List<Widget> _raced(Attempt a) {
+    final metres = a.metres, ghostTime = a.ghostTime, time = a.time;
+    final won = a.won;
     final red = Theme.of(context).colorScheme.error;
     final yours = won ? neon : red;
-    final passes = widget.runnerOvertakes - widget.ghostOvertakes;
+    final passes = a.runnerOvertakes - a.ghostOvertakes;
+    final splits = a.splits;
+    final labelStyle = _labelStyle;
     Widget cell(String text, TextStyle? style, {bool right = false}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Text(
@@ -978,143 +1161,110 @@ class _ResultsPageState extends State<ResultsPage> {
       fontWeight: FontWeight.w700,
       fontFeatures: [FontFeature.tabularFigures()],
     );
-    Widget colored(String text, int better) => cell(
-      text,
-      valueStyle.copyWith(
-        color: better > 0
-            ? neon
-            : better < 0
-            ? red
-            : Colors.white,
-      ),
-      right: true,
-    );
-    // Green where the runner did better, red where the ghost did, white where
+    // Green where the runner was ahead, red where the ghost was, white where
     // they're level as shown (whole seconds).
     Widget leadCell(double lead) {
       final r = lead.round();
-      return colored(r > 0 ? '+$r' : '$r', r);
+      return cell(
+        r > 0 ? '+$r' : '$r',
+        valueStyle.copyWith(
+          color: r > 0
+              ? neon
+              : r < 0
+              ? red
+              : Colors.white,
+        ),
+        right: true,
+      );
     }
 
-    Widget paceCell(Duration yours, Duration ghost) =>
-        colored(formatDuration(yours), ghost.inSeconds - yours.inSeconds);
+    Widget legendKey(Color color, String label) => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        Icon(Icons.square_rounded, size: 14, color: color),
+        Text(label, style: labelStyle),
+      ],
+    );
 
-    final labelStyle = Theme.of(
-      context,
-    ).textTheme.labelMedium?.copyWith(color: Colors.white70);
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  children: [
-                    if (won)
-                      const Center(
-                        child: Text('🏆', style: TextStyle(fontSize: 64)),
-                      ),
-                    Text(
-                      '${won ? 'You beat the ghost' : 'The ghost won'} by ${formatDuration((time - ghostTime).abs())}',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleLarge?.copyWith(color: yours),
-                    ),
-                    const SizedBox(height: 16),
-                    ..._statRows(context, [
-                      ('Your time', formatDuration(time), yours),
-                      ('Ghost time', formatDuration(ghostTime), Colors.white),
-                      ('Your pace', _pace(time, metres), yours),
-                      ('Ghost pace', _pace(ghostTime, metres), Colors.white),
-                      ('Distance', _km(metres), Colors.white),
-                      (
-                        'Overtakes you / ghost',
-                        '${widget.runnerOvertakes} / ${widget.ghostOvertakes}',
-                        passes > 0
-                            ? neon
-                            : passes < 0
-                            ? red
-                            : Colors.white,
-                      ),
-                    ]),
-                    const SizedBox(height: 24),
-                    Center(
-                      child: SegmentedButton<bool>(
-                        segments: const [
-                          ButtonSegment(value: false, label: Text('Gap')),
-                          ButtonSegment(value: true, label: Text('Pace')),
-                        ],
-                        selected: {_paceTable},
-                        onSelectionChanged: (s) =>
-                            setState(() => _paceTable = s.single),
-                        showSelectedIcon: false,
-                        style: SegmentedButton.styleFrom(
-                          selectedBackgroundColor: neon,
-                          selectedForegroundColor: Colors.black,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // Splits by distance: the lead at the end of each, or both paces over it.
-                    Table(
-                      border: const TableBorder(
-                        horizontalInside: BorderSide(color: Colors.white12),
-                      ),
-                      children: [
-                        TableRow(
-                          children: [
-                            cell('Split', labelStyle),
-                            if (_paceTable) ...[
-                              cell('You /km', labelStyle, right: true),
-                              cell('Ghost /km', labelStyle, right: true),
-                            ] else
-                              cell('Lead (s)', labelStyle, right: true),
-                          ],
-                        ),
-                        for (final (i, (metres, lead, yours, ghost))
-                            in _splits.indexed)
-                          TableRow(
-                            children: [
-                              cell(
-                                i == _splits.length - 1
-                                    ? 'Finish'
-                                    : '${(metres / 1000).toStringAsFixed(1)} km',
-                                valueStyle,
-                              ),
-                              if (_paceTable) ...[
-                                paceCell(yours, ghost),
-                                cell(
-                                  formatDuration(ghost),
-                                  valueStyle.copyWith(color: Colors.white),
-                                  right: true,
-                                ),
-                              ] else
-                                leadCell(lead),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 24,
-                children: [
-                  NeonButton(label: 'Retry', onPressed: _retry),
-                  NeonButton(
-                    label: 'Finish',
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-            ],
-          ),
+    return [
+      if (won) const Center(child: Text('🏆', style: TextStyle(fontSize: 64))),
+      Text(
+        '${won ? 'You beat the ghost' : 'The ghost won'} by ${formatDuration((time - ghostTime).abs())}',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge?.copyWith(color: yours),
+      ),
+      ..._date(a),
+      ...statRows(context, [
+        ('Your time', formatDuration(time), yours),
+        ('Ghost time', formatDuration(ghostTime), Colors.white),
+        ('Your pace', formatPace(time, metres), yours),
+        ('Ghost pace', formatPace(ghostTime, metres), Colors.white),
+        ('Distance', formatKm(metres), Colors.white),
+        (
+          'Overtakes you / ghost',
+          '${a.runnerOvertakes} / ${a.ghostOvertakes}',
+          passes > 0
+              ? neon
+              : passes < 0
+              ? red
+              : Colors.white,
+        ),
+      ]),
+      const SizedBox(height: 24),
+      Center(
+        child: SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('Gap')),
+            ButtonSegment(value: true, label: Text('Pace')),
+          ],
+          selected: {_showPace},
+          onSelectionChanged: (s) => setState(() => _showPace = s.single),
+          showSelectedIcon: false,
+          style: neonSegments,
         ),
       ),
-    );
+      const SizedBox(height: 8),
+      // Splits by distance: both paces over each, or the lead at the end of each.
+      if (_showPace)
+        ..._paceChart(
+          [
+            for (final (i, (metres, _, yours, ghost)) in splits.indexed)
+              (
+                _splitLabel(i, splits.length, metres),
+                [(yours, neon), (ghost, red)],
+              ),
+          ],
+          legend: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 16,
+              children: [legendKey(neon, 'You'), legendKey(red, 'Ghost')],
+            ),
+          ),
+        )
+      else
+        Table(
+          border: const TableBorder(
+            horizontalInside: BorderSide(color: Colors.white12),
+          ),
+          children: [
+            TableRow(
+              children: [
+                cell('Split', labelStyle),
+                cell('Lead (s)', labelStyle, right: true),
+              ],
+            ),
+            for (final (i, (metres, lead, _, _)) in splits.indexed)
+              TableRow(
+                children: [
+                  cell(_splitLabel(i, splits.length, metres), valueStyle),
+                  leadCell(lead),
+                ],
+              ),
+          ],
+        ),
+    ];
   }
 }

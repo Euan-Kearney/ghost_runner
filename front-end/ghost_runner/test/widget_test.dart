@@ -63,10 +63,6 @@ void main() {
     expect(find.text('Previous runs'), findsOneWidget);
     expect(find.text('GPX'), findsNothing);
 
-    await tester.tap(find.text('Previous runs')); // not built yet: stays home
-    await tester.pumpAndSettle();
-    expect(find.text('GPX'), findsNothing);
-
     await tester.tap(find.text('Upload run'));
     await tester.pumpAndSettle();
     expect(find.text('GPX'), findsOneWidget);

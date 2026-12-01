@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_runner/main.dart';
 import 'package:ghost_runner/run_math.dart';
 import 'package:ghost_runner/run_page.dart';
+import 'package:ghost_runner/runs_db.dart';
 
 void main() {
   // ~100m north, 200 ticks (10s).
@@ -50,29 +51,33 @@ void main() {
     expect(find.text('--'), findsOneWidget);
   });
 
-  testWidgets('Retry skips the preview', (tester) async {
-    await pumpPhone(tester, RunPage(route: route, dummy: true, preview: false));
-    expect(find.text('Route preview'), findsNothing);
-    expect(find.text('Done'), findsOneWidget);
-  });
-
   group('ResultsPage', () {
     // ~500m, a 50s ghost; splits at 0.2km, 0.4km and the finish.
     final long = [
       for (var i = 0; i < 1000; i++) [0.0, i * 0.0000045],
     ];
+    final along = distanceAlong(long);
     // A runner at constant speed, sampled once a second, finishing in [time].
+    Attempt attempt(Duration time) => Attempt(
+      ranAt: DateTime(2026, 3, 4),
+      time: time,
+      ghostTime: tick * long.length,
+      metres: along.last,
+      splits: splits(
+        [
+          for (var t = 0; t <= time.inSeconds; t++)
+            (t.toDouble(), 499.88 * t / time.inSeconds),
+        ],
+        along,
+        tick,
+      ),
+      ghostOvertakes: 1,
+      runnerOvertakes: 2,
+    );
     Widget results(Duration time) => ResultsPage(
       key: ValueKey(time), // a fresh page each pump, not the last one's state
       run: RunPage(route: long, dummy: true),
-      ghostAlong: distanceAlong(long),
-      time: time,
-      samples: [
-        for (var t = 0; t <= time.inSeconds; t++)
-          (t.toDouble(), 499.88 * t / time.inSeconds),
-      ],
-      ghostOvertakes: 1,
-      runnerOvertakes: 2,
+      attempt: attempt(time),
     );
     Color? colorOf(WidgetTester tester, String text) =>
         tester.widget<Text>(find.text(text)).style?.color;
@@ -100,7 +105,18 @@ void main() {
       expect(find.text('🏆'), findsNothing);
     });
 
-    testWidgets('a table of splits, toggled between gap and pace', (
+    // The pace chart's bars, top to bottom: (colour, width as a fraction of the fastest).
+    List<(Color?, double)> bars(WidgetTester tester) => [
+      for (final f in tester.widgetList<FractionallySizedBox>(
+        find.byType(FractionallySizedBox),
+      ))
+        (
+          ((f.child! as Container).decoration! as BoxDecoration).color,
+          f.widthFactor!,
+        ),
+    ];
+
+    testWidgets('splits: a lead table, or a chart of both paces', (
       tester,
     ) async {
       await pumpPhone(tester, results(const Duration(seconds: 40)));
@@ -117,33 +133,126 @@ void main() {
         expect(colorOf(tester, lead), neon);
       }
 
+      expect(bars(tester), isEmpty);
+
       await tester.tap(find.text('Pace'));
       await tester.pump();
-      expect(find.text('You /km'), findsOneWidget);
-      expect(find.text('Ghost /km'), findsOneWidget);
-      // You: 80s/km each split, faster than the ghost's ~100s/km.
-      expect(find.text('01:20'), findsNWidgets(3));
-      for (final t in tester.widgetList<Text>(find.text('01:20'))) {
-        expect(t.style?.color, neon);
-      }
-      expect(
-        tester.widget<Text>(find.text('01:40').first).style?.color,
-        Colors.white,
-      );
-      expect(tester.takeException(), isNull);
-
-      await pumpPhone(tester, results(const Duration(seconds: 60)));
       final red = Theme.of(
         tester.element(find.byType(ResultsPage)),
       ).colorScheme.error;
+      expect(find.byType(Table), findsNothing);
+      expect(find.text('Pace per 200m'), findsOneWidget);
+      expect(find.text('You'), findsOneWidget); // the legend
+      expect(find.text('Ghost'), findsOneWidget);
+      expect(find.text('0.2 km'), findsOneWidget);
+      expect(find.text('0.4 km'), findsOneWidget);
+      expect(
+        find.text('Finish'),
+        findsNWidgets(2),
+      ); // the last split, and the button
+      // You: 80s/km each split (full width), faster than the ghost's ~100s/km.
+      expect(find.text('01:20'), findsNWidgets(3));
+      expect(find.text('01:40'), findsWidgets);
+      var shown = bars(tester);
+      expect(shown.map((b) => b.$1), [neon, red, neon, red, neon, red]);
+      for (final (i, (_, width)) in shown.indexed) {
+        expect(width, closeTo(i.isEven ? 1 : 0.8, 0.02));
+      }
+      expect(tester.takeException(), isNull);
+
+      await pumpPhone(tester, results(const Duration(seconds: 60)));
       for (final lead in ['-4', '-8', '-10']) {
         expect(colorOf(tester, lead), red);
       }
       await tester.tap(find.text('Pace'));
       await tester.pump();
-      // You: 120s/km, slower than the ghost.
+      // You: 120s/km, slower than the ghost, so the ghost's bars are the full ones.
       expect(find.text('02:00'), findsNWidgets(3));
-      expect(tester.widget<Text>(find.text('02:00').first).style?.color, red);
+      shown = bars(tester);
+      for (final (i, (_, width)) in shown.indexed) {
+        expect(width, closeTo(i.isEven ? 0.83 : 1, 0.02));
+      }
     });
+
+    testWidgets('the splits scroll under the buttons, to the bottom', (
+      tester,
+    ) async {
+      await pumpPhone(tester, results(const Duration(seconds: 40)));
+      final list = tester.getRect(find.byType(ListView));
+      final finish = tester.getRect(find.widgetWithText(NeonButton, 'Finish'));
+      expect(
+        list.bottom,
+        844,
+      ); // the whole screen, not stopping above the buttons
+      expect(finish.bottom, lessThan(list.bottom));
+      // Room to scroll the last split up clear of the buttons.
+      final padding = tester.widget<ListView>(find.byType(ListView)).padding;
+      expect(
+        padding?.resolve(TextDirection.ltr).bottom,
+        greaterThanOrEqualTo(list.bottom - finish.top),
+      );
+    });
+
+    testWidgets('Finish goes home, past the upload page', (tester) async {
+      await pumpPhone(tester, const Text('Home'));
+      tester.state<NavigatorState>(find.byType(Navigator))
+        ..push(MaterialPageRoute(builder: (_) => const Text('Upload')))
+        ..push(
+          MaterialPageRoute(
+            builder: (_) => results(const Duration(seconds: 40)),
+          ),
+        );
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(NeonButton, 'Retry'), findsNothing);
+      await tester.tap(find.widgetWithText(NeonButton, 'Finish'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Upload'), findsNothing);
+    });
+
+    testWidgets('a saved attempt shows its date and only Back', (tester) async {
+      await pumpPhone(
+        tester,
+        ResultsPage(attempt: attempt(const Duration(seconds: 40))),
+      );
+      expect(find.text('You beat the ghost by 00:10'), findsOneWidget);
+      expect(find.text('4 Mar 2026'), findsOneWidget);
+      expect(find.text('Back'), findsOneWidget);
+    });
+
+    testWidgets('the original run: time, pace, distance and a split chart', (
+      tester,
+    ) async {
+      await pumpPhone(
+        tester,
+        ResultsPage(attempt: originalAttempt(long, DateTime(2026, 3, 4))),
+      );
+      expect(find.text('Original run'), findsOneWidget);
+      expect(find.text('4 Mar 2026'), findsOneWidget);
+      expect(find.text('00:50'), findsOneWidget); // time
+      expect(find.text('0.50 km'), findsOneWidget);
+      expect(find.text('Pace per 200m'), findsOneWidget);
+      for (final split in ['0.2 km', '0.4 km', 'Finish']) {
+        expect(find.text(split), findsOneWidget);
+      }
+      // No ghost to race: no margin, overtakes or gap table.
+      expect(find.textContaining('ghost'), findsNothing);
+      expect(find.byType(Table), findsNothing);
+      expect(find.text('Back'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('a saved route previews without a ghost or Next', (tester) async {
+    await pumpPhone(
+      tester,
+      RunPage(route: route, dummy: true, elevationGain: 5, previewOnly: true),
+    );
+    expect(find.text('Route preview'), findsOneWidget);
+    expect(find.text('5 m'), findsOneWidget);
+    expect(find.text('Ghost time'), findsNothing);
+    expect(find.text('Next'), findsNothing);
+    expect(find.text('Back'), findsOneWidget);
   });
 }

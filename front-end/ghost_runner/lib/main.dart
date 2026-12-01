@@ -2,12 +2,17 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_soloud/flutter_soloud.dart';
 import 'package:http/http.dart' as http;
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
+import 'previous_runs.dart';
 import 'run_math.dart';
 import 'run_page.dart';
+import 'runs_db.dart';
 
 /// Override with `flutter run --dart-define=API_URL=http://10.0.2.2:3000`
 /// (Android emulator) or your computer's LAN IP (real phone).
@@ -30,6 +35,8 @@ TextStyle neonText(double size) => TextStyle(
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // SQLite compiled to wasm, saved in IndexedDB (web/sqlite3.wasm, web/sqflite_sw.js).
+  if (kIsWeb) databaseFactory = databaseFactoryFfiWeb;
   await SoLoud.instance.init(
     sampleRate: 44100,
     bufferSize: 2048,
@@ -131,7 +138,7 @@ class NeonButton extends StatelessWidget {
 }
 
 /// Title and tagline at the top of the home and upload pages.
-const _header = [
+const appHeader = [
   SizedBox(height: 12),
   Text('👻', textAlign: TextAlign.center, style: TextStyle(fontSize: 56)),
   _Title(),
@@ -152,7 +159,7 @@ class _Title extends StatelessWidget {
       Text('Ghost Runner', textAlign: TextAlign.center, style: neonText(34));
 }
 
-/// Choose between uploading a new run and (later) racing a previous one.
+/// Choose between uploading a new run and looking back at saved routes.
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
@@ -168,7 +175,7 @@ class HomePage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ..._header,
+                  ...appHeader,
                   Card(
                     child: ListTile(
                       contentPadding: const EdgeInsets.all(16),
@@ -183,13 +190,19 @@ class HomePage extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Card(
-                    // shortcut: not built yet, so no onTap; wire it up when runs are saved.
+                  Card(
                     child: ListTile(
-                      contentPadding: EdgeInsets.all(16),
-                      leading: Icon(Icons.history, color: neon),
-                      title: Text('Previous runs'),
-                      subtitle: Text('Coming soon'),
+                      contentPadding: const EdgeInsets.all(16),
+                      leading: const Icon(Icons.history, color: neon),
+                      title: const Text('Previous runs'),
+                      subtitle: const Text('Your saved routes and attempts'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const PreviousRunsPage(),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -259,29 +272,19 @@ class _UploadPageState extends State<UploadPage> {
       _route = null;
     });
 
-    final request = http.MultipartRequest(
-      'POST',
-      Uri.parse('$apiUrl/api/runs/upload'),
-    );
-    request.fields['pace'] = pace.isEmpty ? '00:00' : pace;
-    if (_elevation) request.fields['elevation'] = 'true';
-    request.files.add(
-      file.bytes != null
-          ? http.MultipartFile.fromBytes(
-              'gpxFile',
-              file.bytes!,
-              filename: file.name,
-            )
-          : await http.MultipartFile.fromPath('gpxFile', file.path!),
-    );
-
     String? error;
     List<List<double>>? route;
     var noElevation = false;
     var noTimestamps = false;
     num? elevationGain;
     try {
-      final response = await http.Response.fromStream(await request.send());
+      // withData: the bytes are always loaded, and needed to save the route.
+      final response = await postRoute(
+        file.bytes!,
+        file.name,
+        pace,
+        elevation: _elevation,
+      );
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode == 200) {
         // null: original pace without timestamps, the user must enter a pace.
@@ -317,13 +320,20 @@ class _UploadPageState extends State<UploadPage> {
     }
     // Pace or elevation changed since upload: rebuild the route first.
     if (_loadedKey != _routeKey) await _loadRoute();
-    final route = _route;
-    if (route == null || !mounted) return;
+    final route = _route, file = _file;
+    if (route == null || file == null || !mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => RunPage(
           route: route,
+          source: RunSource(
+            fileName: file.name,
+            gpx: utf8.decode(file.bytes!, allowMalformed: true),
+            hasTimestamps: !_noTimestamps,
+            pace: _pace,
+            elevation: _elevation,
+          ),
           elevationGain: _elevationGain,
           dummy: _dummyRoute,
           walkToStart: _dummyRoute && _walkToStart,
@@ -360,7 +370,7 @@ class _UploadPageState extends State<UploadPage> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ..._header,
+                        ...appHeader,
                         Card(
                           child: ListTile(
                             contentPadding: const EdgeInsets.fromLTRB(
@@ -525,6 +535,37 @@ class _UploadPageState extends State<UploadPage> {
     return 'Ghost finishes in ${formatDuration(tick * route.length)}';
   }
 }
+
+/// Sends a GPX file to the server, which builds the ghost's route at [pace] ('' = the original run's).
+Future<http.Response> postRoute(
+  List<int> gpx,
+  String fileName,
+  String pace, {
+  bool elevation = false,
+}) async {
+  final request = http.MultipartRequest(
+    'POST',
+    Uri.parse('$apiUrl/api/runs/upload'),
+  );
+  request.fields['pace'] = pace.isEmpty ? '00:00' : pace;
+  if (elevation) request.fields['elevation'] = 'true';
+  request.files.add(
+    http.MultipartFile.fromBytes('gpxFile', gpx, filename: fileName),
+  );
+  return http.Response.fromStream(await request.send());
+}
+
+/// e.g. "4 Mar 2026".
+String formatDate(DateTime d) {
+  const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec';
+  return '${d.day} ${months.split(' ')[d.month - 1]} ${d.year}';
+}
+
+/// Two-way toggles (Gap | Pace, Time | Date): the chosen side in neon.
+final neonSegments = SegmentedButton.styleFrom(
+  selectedBackgroundColor: neon,
+  selectedForegroundColor: Colors.black,
+);
 
 String formatDuration(Duration d) {
   final minutes = (d.inMinutes % 60).toString().padLeft(2, '0');
