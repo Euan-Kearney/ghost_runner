@@ -3,3 +3,6 @@ node_modules/
 
 back-end/example-routes/Afternoon_Run.gpx
 back-end/example-routes/straight_line.gpx
+
+qa/screens/
+qa/flutter_run.log

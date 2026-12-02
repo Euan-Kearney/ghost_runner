@@ -131,6 +131,29 @@ void main() {
     }, status: 400);
   });
 
+  testWidgets('a double activation of Start opens one run, not two', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final route = [
+      for (var i = 0; i < 200; i++) [0.0, i * 0.0000045],
+    ];
+    await pickGpx(tester, {'route': route}, () async {
+      final start = find.semantics.byLabel('Start');
+      await tester.ensureVisible(find.text('Start'));
+      await tester.pump();
+      // Screen readers (and clicks on Flutter web's semantics nodes) send tap actions,
+      // which the Navigator's pointer absorbing doesn't stop.
+      tester.semantics.tap(start);
+      tester.semantics.tap(start);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byType(RunPage, skipOffstage: false), findsOneWidget);
+    });
+    semantics.dispose();
+  });
+
   testWidgets('Start is disabled until a route is chosen', (tester) async {
     await openUpload(tester);
 

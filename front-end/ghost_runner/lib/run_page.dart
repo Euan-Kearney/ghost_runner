@@ -294,6 +294,9 @@ class _RunPageState extends State<RunPage> {
           0.707;
     }
     _runTime.start();
+    // Street level at GO: the start check may have fitted a far-off fix (city scale), and
+    // _follow keeps whatever zoom it finds.
+    _mapController.move(_latLng(widget.route.first), 17);
     setState(() => _countdown = null);
     // Index by elapsed time rather than counting ticks, so timer delays don't make the ghost lag.
     // While paused nothing moves: GPS fixes are ignored so the runner doesn't advance either.

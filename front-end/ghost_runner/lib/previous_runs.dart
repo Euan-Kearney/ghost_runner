@@ -138,7 +138,7 @@ class RoutePage extends StatefulWidget {
 }
 
 class _RoutePageState extends State<RoutePage> {
-  late final Future<List<Attempt>> _attempts = attemptsOf(widget.route.id);
+  late Future<List<Attempt>> _attempts = attemptsOf(widget.route.id);
   bool _byTime = true; // fastest first, else newest first
   late String _name = widget.route.name;
 
@@ -189,6 +189,15 @@ class _RoutePageState extends State<RoutePage> {
     );
   }
 
+  /// Opens [page]; a race from it may have saved an attempt, so reload them after.
+  Future<void> _open(Widget page) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    if (!mounted) return;
+    setState(() {
+      _attempts = attemptsOf(widget.route.id);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final route = widget.route;
@@ -207,77 +216,81 @@ class _RoutePageState extends State<RoutePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          _name,
-                          textAlign: TextAlign.center,
-                          style: neonText(30),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _rename,
-                        icon: const Icon(Icons.edit),
-                        tooltip: 'Rename',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${formatKm(route.metres)} · ${gain == null ? 'no elevation data' : '${gain.round()} m climb'}',
-                    textAlign: TextAlign.center,
-                    style: muted,
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Attempts',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(value: true, label: Text('Time')),
-                        ButtonSegment(value: false, label: Text('Date')),
-                      ],
-                      selected: {_byTime},
-                      onSelectionChanged: (s) =>
-                          setState(() => _byTime = s.single),
-                      showSelectedIcon: false,
-                      style: neonSegments,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                  // Header and attempts scroll together, so short (landscape) screens still show them.
                   Expanded(
                     child: FutureBuilder(
                       future: _attempts,
                       builder: (context, snapshot) {
-                        if (snapshot.hasError) {
-                          return Text(
-                            "Couldn't load the attempts",
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          );
-                        }
                         final attempts = [...?snapshot.data]
                           ..sort(
                             (a, b) => _byTime
                                 ? a.time.compareTo(b.time)
                                 : b.ranAt.compareTo(a.ranAt),
                           );
-                        if (!snapshot.hasData) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
                         return ListView(
                           children: [
-                            for (final a in attempts) _attemptTile(a, muted),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    _name,
+                                    textAlign: TextAlign.center,
+                                    style: neonText(30),
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: _rename,
+                                  icon: const Icon(Icons.edit),
+                                  tooltip: 'Rename',
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${formatKm(route.metres)} · ${gain == null ? 'no elevation data' : '${gain.round()} m climb'}',
+                              textAlign: TextAlign.center,
+                              style: muted,
+                            ),
+                            const SizedBox(height: 24),
+                            Text(
+                              'Attempts',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Center(
+                              child: SegmentedButton<bool>(
+                                segments: const [
+                                  ButtonSegment(
+                                    value: true,
+                                    label: Text('Time'),
+                                  ),
+                                  ButtonSegment(
+                                    value: false,
+                                    label: Text('Date'),
+                                  ),
+                                ],
+                                selected: {_byTime},
+                                onSelectionChanged: (s) =>
+                                    setState(() => _byTime = s.single),
+                                showSelectedIcon: false,
+                                style: neonSegments,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            if (snapshot.hasError)
+                              Text(
+                                "Couldn't load the attempts",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              )
+                            else if (!snapshot.hasData)
+                              const Center(child: CircularProgressIndicator())
+                            else
+                              for (final a in attempts) _attemptTile(a, muted),
                           ],
                         );
                       },
@@ -285,14 +298,8 @@ class _RoutePageState extends State<RoutePage> {
                   ),
                   const SizedBox(height: 16),
                   FilledButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => UploadPage(
-                          routeId: widget.route.id,
-                          routeName: _name,
-                        ),
-                      ),
+                    onPressed: () => _open(
+                      UploadPage(routeId: widget.route.id, routeName: _name),
                     ),
                     icon: const Icon(Icons.directions_run),
                     label: const Text('Race the ghost'),
@@ -362,19 +369,16 @@ class _RoutePageState extends State<RoutePage> {
           ),
           subtitle: Text(details.join(' · '), style: muted),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => ResultsPage(
-                attempt: a,
-                onRace: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => UploadPage(
-                      routeId: widget.route.id,
-                      routeName: _name,
-                      replay: a,
-                    ),
+          onTap: () => _open(
+            ResultsPage(
+              attempt: a,
+              onRace: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => UploadPage(
+                    routeId: widget.route.id,
+                    routeName: _name,
+                    replay: a,
                   ),
                 ),
               ),

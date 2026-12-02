@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx creator="GOTOES" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd http://www.garmin.com/xmlschemas/GpxExtensions/v3 http://www.garmin.com/xmlschemas/GpxExtensionsv3.xsd http://www.garmin.com/xmlschemas/TrackPointExtension/v1 http://www.garmin.com/xmlschemas/TrackPointExtensionv1.xsd" version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3">
+	<metadata>
+		<link href="https://gotoes.org/">
+			<text>GOTOES STRAVA TOOLS</text>
+		</link>
+		<desc>Created with GOTOES STRAVA TOOLS Version 42.9</desc>
+	</metadata>
+	<trk>
+		<name>GOTOES Export</name>
+		<type>Other</type>
+		<trkseg>
+			<trkpt lat="-27.454711" lon="153.001702">
+			</trkpt>
+			<trkpt lat="-27.454638" lon="153.001786">
+			</trkpt>
+			<trkpt lat="-27.454535" lon="153.00181">
+			</trkpt>
+			<trkpt lat="-27.454426" lon="153.001892">
+			</trkpt>
+			<trkpt lat="-27.454373" lon="153.001926">
+			</trkpt>
+			<trkpt lat="-27.454308" lon="153.001966">
+			</trkpt>
+			<trkpt lat="-27.454262" lon="153.002014">
+			</trkpt>
+			<trkpt lat="-27.454195" lon="153.00205">
+			</trkpt>
+			<trkpt lat="-27.454146" lon="153.002082">
+			</trkpt>
+			<trkpt lat="-27.454089" lon="153.002128">
+			</trkpt>
+			<trkpt lat="-27.453989" lon="153.002158">
+			</trkpt>
+			<trkpt lat="-27.453929" lon="153.002198">
+			</trkpt>
+			<trkpt lat="-27.453876" lon="153.002242">
+			</trkpt>
+			<trkpt lat="-27.453795" lon="153.00229">
+			</trkpt>
+			<trkpt lat="-27.453721" lon="153.002322">
+			</trkpt>
+			<trkpt lat="-27.453637" lon="153.002384">
+			</trkpt>
+			<trkpt lat="-27.453554" lon="153.002428">
+			</trkpt>
+			<trkpt lat="-27.453499" lon="153.002468">
+			</trkpt>
+		</trkseg>
+	</trk>
+</gpx>

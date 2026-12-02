@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx creator="GOTOES" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd http://www.garmin.com/xmlschemas/GpxExtensions/v3 http://www.garmin.com/xmlschemas/GpxExtensionsv3.xsd http://www.garmin.com/xmlschemas/TrackPointExtension/v1 http://www.garmin.com/xmlschemas/TrackPointExtensionv1.xsd" version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3">
+	<metadata>
+		<link href="https://gotoes.org/">
+			<text>GOTOES STRAVA TOOLS</text>
+		</link>
+		<desc>Created with GOTOES STRAVA TOOLS Version 42.9</desc>
+		<time>2026-07-26T04:59:56Z</time>
+	</metadata>
+	<trk>
+		<name>GOTOES Export</name>
+		<type>Other</type>
+		<trkseg>
+			<trkpt lat="-27.454711" lon="153.001702">
+				<ele>30.335911</ele>
+				<time>2026-07-26T04:59:56Z</time>
+			</trkpt>
+			<trkpt lat="-27.454638" lon="153.001786">
+				<ele>30.166999</ele>
+				<time>2026-07-26T05:00:02Z</time>
+			</trkpt>
+			<trkpt lat="-27.454535" lon="153.00181">
+				<ele>31.208104</ele>
+				<time>2026-07-26T05:00:08Z</time>
+			</trkpt>
+			<trkpt lat="-27.454426" lon="153.001892">
+				<ele>34.547087</ele>
+				<time>2026-07-26T05:00:15Z</time>
+			</trkpt>
+			<trkpt lat="-27.454373" lon="153.001926">
+				<ele>36.315694</ele>
+				<time>2026-07-26T05:00:19Z</time>
+			</trkpt>
+			<trkpt lat="-27.454308" lon="153.001966">
+				<ele>38.17602</ele>
+				<time>2026-07-26T05:00:23Z</time>
+			</trkpt>
+			<trkpt lat="-27.454262" lon="153.002014">
+				<ele>39.603966</ele>
+				<time>2026-07-26T05:00:27Z</time>
+			</trkpt>
+			<trkpt lat="-27.454195" lon="153.00205">
+				<ele>41.301717</ele>
+				<time>2026-07-26T05:00:31Z</time>
+			</trkpt>
+			<trkpt lat="-27.454146" lon="153.002082">
+				<ele>41.794</ele>
+				<time>2026-07-26T05:00:34Z</time>
+			</trkpt>
+			<trkpt lat="-27.454089" lon="153.002128">
+				<ele>42.356476</ele>
+				<time>2026-07-26T05:00:38Z</time>
+			</trkpt>
+			<trkpt lat="-27.453989" lon="153.002158">
+				<ele>41.334796</ele>
+				<time>2026-07-26T05:00:44Z</time>
+			</trkpt>
+			<trkpt lat="-27.453929" lon="153.002198">
+				<ele>39.93063</ele>
+				<time>2026-07-26T05:00:48Z</time>
+			</trkpt>
+			<trkpt lat="-27.453876" lon="153.002242">
+				<ele>38.148182</ele>
+				<time>2026-07-26T05:00:52Z</time>
+			</trkpt>
+			<trkpt lat="-27.453795" lon="153.00229">
+				<ele>35.568675</ele>
+				<time>2026-07-26T05:00:57Z</time>
+			</trkpt>
+			<trkpt lat="-27.453721" lon="153.002322">
+				<ele>33.19076</ele>
+				<time>2026-07-26T05:01:02Z</time>
+			</trkpt>
+			<trkpt lat="-27.453637" lon="153.002384">
+				<ele>30.546995</ele>
+				<time>2026-07-26T05:01:07Z</time>
+			</trkpt>
+			<trkpt lat="-27.453554" lon="153.002428">
+				<ele>28.882014</ele>
+				<time>2026-07-26T05:01:13Z</time>
+			</trkpt>
+			<trkpt lat="-27.453499" lon="153.002468">
+				<ele>28.241707</ele>
+				<time>2026-07-26T05:01:16Z</time>
+			</trkpt>
+		</trkseg>
+	</trk>
+</gpx>

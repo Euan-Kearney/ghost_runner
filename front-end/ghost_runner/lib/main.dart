@@ -363,7 +363,21 @@ class _UploadPageState extends State<UploadPage> {
     });
   }
 
+  bool _going = false; // a run is opening (or open): a second Start does nothing
+
   Future<void> _go() async {
+    // Screen readers' tap actions skip the Navigator's pointer absorbing, so a double
+    // activation would otherwise open two runs.
+    if (_going) return;
+    _going = true;
+    try {
+      await _openRun();
+    } finally {
+      _going = false;
+    }
+  }
+
+  Future<void> _openRun() async {
     final pb = _replaying ? _trace : null;
     if (pb == null) {
       if (!isValidPace(_pace) || (_noTimestamps && _pace.isEmpty)) {

@@ -21,11 +21,16 @@ void main() {
     for (var i = 0; i < 100; i++) [0.0, i * 0.0000045],
   ];
 
-  /// Saves "Park loop" with one 40s attempt.
-  Future<void> saveParkLoop(WidgetTester tester) => tester.runAsync(
+  /// Saves "Park loop" (or [name]) with one 40s (or [seconds]) attempt.
+  Future<void> saveParkLoop(
+    WidgetTester tester, {
+    String name = '',
+    int seconds = 40,
+  }) => tester.runAsync(
     () => saveRun(
-      const RunSource(
+      RunSource(
         fileName: 'Park loop.gpx',
+        name: name,
         gpx: '<gpx/>',
         hasTimestamps: false,
         pace: '05:30',
@@ -35,7 +40,7 @@ void main() {
       null,
       Attempt(
         ranAt: DateTime(2026),
-        time: const Duration(seconds: 40),
+        time: Duration(seconds: seconds),
         ghostTime: const Duration(seconds: 50),
         metres: 44,
         splits: const [],
@@ -74,6 +79,56 @@ void main() {
     await settle(tester);
     expect(find.text('Sunday 5k'), findsOneWidget);
     expect(find.text('Park loop'), findsNothing);
+  });
+
+  testWidgets('a run saved while racing shows on the route page back', (
+    tester,
+  ) async {
+    await saveParkLoop(tester);
+    await http.runWithClient(
+      () async {
+        await tester.pumpWidget(const MaterialApp(home: PreviousRunsPage()));
+        await settle(tester);
+        await tester.tap(find.text('Park loop'));
+        await settle(tester);
+        await tester.tap(find.text('Race the ghost'));
+        await settle(tester);
+        await saveParkLoop(tester, seconds: 35); // the race, saved by its results
+        await tester.pageBack();
+        await settle(tester);
+        expect(find.text('00:35'), findsOneWidget);
+      },
+      () => MockClient(
+        (_) async => http.Response(
+          jsonEncode({'route': route, 'noTimestamps': false}),
+          200,
+        ),
+      ),
+    );
+  });
+
+  testWidgets('a long-named route page fits a landscape phone and scrolls', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(915, 412);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await saveParkLoop(
+      tester,
+      name:
+          'Ridiculously long route name that goes on and on along the river and back again',
+    );
+    await tester.pumpWidget(const MaterialApp(home: PreviousRunsPage()));
+    await settle(tester);
+    await tester.tap(find.textContaining('Ridiculously'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    // The long name fills the list; the attempt is a scroll away.
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.text('00:40').hitTestable(), findsOneWidget);
+    expect(find.text('Race the ghost').hitTestable(), findsOneWidget);
+    expect(find.text('Preview route').hitTestable(), findsOneWidget);
   });
 
   testWidgets('Race the ghost: no upload or name, and Race PB locks the pace', (
