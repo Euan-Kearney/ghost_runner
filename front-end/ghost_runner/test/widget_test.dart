@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 // ignore: implementation_imports
 import 'package:file_picker/src/platform/file_picker_platform_interface.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -11,8 +12,11 @@ import 'package:http/testing.dart';
 import 'package:ghost_runner/main.dart';
 import 'package:ghost_runner/run_page.dart';
 
-/// Picks a dummy GPX file without a dialog.
+/// Picks a dummy GPX file without a dialog, remembering the filter it was asked for.
 class _FakePicker extends FilePickerPlatform {
+  FileType? type;
+  List<String>? allowedExtensions;
+
   @override
   Future<FilePickerResult?> pickFiles({
     String? dialogTitle,
@@ -27,9 +31,13 @@ class _FakePicker extends FilePickerPlatform {
     bool lockParentWindow = false,
     bool readSequential = false,
     bool cancelUploadOnWindowBlur = true,
-  }) async => FilePickerResult([
-    PlatformFile(name: 'run.gpx', size: 5, bytes: utf8.encode('<gpx/>')),
-  ]);
+  }) async {
+    this.type = type;
+    this.allowedExtensions = allowedExtensions;
+    return FilePickerResult([
+      PlatformFile(name: 'run.gpx', size: 5, bytes: utf8.encode('<gpx/>')),
+    ]);
+  }
 }
 
 /// Opens the app and goes to the upload page.
@@ -198,6 +206,82 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('mm:ss'), findsNothing);
+  });
+
+  testWidgets('a zero pace says so, not "use mm:ss"', (tester) async {
+    await openUpload(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Ghost pace (min/km)'),
+      '00:00',
+    );
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(find.text("Pace can't be zero"), findsOneWidget);
+    expect(find.textContaining('mm:ss'), findsNothing);
+  });
+
+  testWidgets('the picker offers only .gpx files, except on iOS', (
+    tester,
+  ) async {
+    final picker = _FakePicker();
+    FilePickerPlatform.instance = picker;
+    await http.runWithClient(() async {
+      await openUpload(tester);
+      await tester.tap(find.text('GPX'));
+      await tester.pumpAndSettle();
+      expect(picker.type, FileType.custom);
+      expect(picker.allowedExtensions, ['gpx']);
+
+      // iOS greys out extensions it has no type for, so it shows every file.
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await tester.tap(find.text('GPX'));
+      await tester.pumpAndSettle();
+      debugDefaultTargetPlatformOverride = null;
+      expect(picker.type, FileType.any);
+    }, () => MockClient((_) async => http.Response('{"route": null}', 200)));
+  });
+
+  testWidgets('a failed upload can be retried without picking again', (
+    tester,
+  ) async {
+    var calls = 0;
+    await http.runWithClient(
+      () async {
+        FilePickerPlatform.instance = _FakePicker();
+        await openUpload(tester);
+        await tester.tap(find.text('GPX'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining("Couldn't reach the server"),
+          findsOneWidget,
+        );
+
+        await tester.ensureVisible(find.text('Retry'));
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining("Couldn't reach"), findsNothing);
+        expect(find.text('Retry'), findsNothing);
+        expect(find.textContaining('Ghost finishes in'), findsOneWidget);
+      },
+      () => MockClient((_) async {
+        if (calls++ == 0) throw http.ClientException('offline');
+        return http.Response(
+          jsonEncode({
+            'route': [
+              [0, 0],
+              [0, 0.001],
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+  });
+
+  testWidgets('a bad GPX offers no Retry', (tester) async {
+    await pickGpx(tester, {'error': 'Not a valid GPX file'}, () async {
+      expect(find.text('Retry'), findsNothing);
+    }, status: 400);
   });
 
   testWidgets('Start shows an invalid pace error', (tester) async {

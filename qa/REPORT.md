@@ -20,6 +20,7 @@
 
 - **Fixed:** B1, B2, B3, B5. Each has a widget test (B2, B3, B5; B1 can't run in tests, SoLoud isn't initialised there) and was re-checked in Chrome (`qa/flows/14_verify_fixes.js`, screenshots `150`–`156`).
 - **B2 correction:** a plain touch or mouse double-tap is already absorbed by the Navigator. The double push happens through *semantics tap actions*: screen readers, and clicks on Flutter web's accessibility nodes, which is what the QA driver uses. Fixed with a guard in `_go` all the same.
+- **Fixed:** B6–B13, each with a test, re-checked in Chrome (`qa/flows/16_verify_b6_b13.js`, `17_verify_b6.js`, `18_verify_b8_long.js`; screenshots `160`–`169`). B11 filters to `.gpx` on web, desktop and Android (Android falls back to all files if it doesn't know the type); iOS still lists every file, since it greys out unregistered extensions. Not checked on a device.
 - **B4: won't fix (intended).** Dummy runs and Skip are development tools; their attempts counting toward the PB is expected (noted in `CLAUDE.md`).
 
 ## Findings

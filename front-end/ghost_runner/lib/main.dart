@@ -249,6 +249,7 @@ class _UploadPageState extends State<UploadPage> {
       false; // show pace errors: set on blur or Start, cleared while typing
   bool _loading = false;
   String? _error;
+  bool _offline = false; // [_error] is the server being unreachable
   int _requestId = 0; // only the latest upload may update the state
   // Saved route only: the ghost replays the PB's (or [UploadPage.replay]'s) trace on the
   // route's waypoints.
@@ -302,7 +303,14 @@ class _UploadPageState extends State<UploadPage> {
   }
 
   Future<void> _pickFile() async {
-    final result = await FilePicker.pickFiles(withData: true);
+    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final result = await FilePicker.pickFiles(
+      withData: true,
+      // iOS greys out extensions it has no type for, so it lists every file (the server
+      // still rejects non-GPX). Android lists everything too if it doesn't know .gpx.
+      type: ios ? FileType.any : FileType.custom,
+      allowedExtensions: ios ? null : ['gpx'],
+    );
     if (result == null) return;
     _file = result.files.first;
     _paceError = false;
@@ -323,6 +331,7 @@ class _UploadPageState extends State<UploadPage> {
     });
 
     String? error;
+    var offline = false;
     List<List<double>>? route;
     var noElevation = false;
     var noTimestamps = false;
@@ -349,12 +358,14 @@ class _UploadPageState extends State<UploadPage> {
       }
     } catch (e) {
       error = "Couldn't reach the server at $apiUrl";
+      offline = true;
       debugPrint('Upload error: $e');
     }
     if (!mounted || id != _requestId) return;
     setState(() {
       _loading = false;
       _error = error;
+      _offline = offline;
       _route = route;
       _noElevation = noElevation;
       _noTimestamps = noTimestamps;
@@ -363,7 +374,8 @@ class _UploadPageState extends State<UploadPage> {
     });
   }
 
-  bool _going = false; // a run is opening (or open): a second Start does nothing
+  // A run is opening (or open): a second Start does nothing.
+  bool _going = false;
 
   Future<void> _go() async {
     // Screen readers' tap actions skip the Navigator's pointer absorbing, so a double
@@ -564,6 +576,8 @@ class _UploadPageState extends State<UploadPage> {
                                     : 'Leave blank to match the original run',
                                 errorText: !_paceError
                                     ? null
+                                    : RegExp(r'^0?0:00$').hasMatch(_pace)
+                                    ? "Pace can't be zero"
                                     : !paceValid
                                     ? 'Use mm:ss, e.g. 05:30'
                                     : _noTimestamps && _pace.isEmpty
@@ -609,30 +623,34 @@ class _UploadPageState extends State<UploadPage> {
                                 : null,
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        Card(
-                          child: SwitchListTile(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
+                        // A copied run has no pace to adjust.
+                        if (replay == null) ...[
+                          const SizedBox(height: 16),
+                          Card(
+                            child: SwitchListTile(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              secondary: const Icon(Icons.terrain),
+                              title: const Text('Adjust for elevation'),
+                              subtitle: Text(
+                                _noElevation
+                                    ? 'Elevation unavailable'
+                                    : paceSet
+                                    ? 'Ghost slows uphill and speeds up downhill'
+                                    : 'Enter a pace to use this',
+                              ),
+                              value:
+                                  _adjustElevation && paceSet && !_noElevation,
+                              onChanged: paceSet && !_noElevation
+                                  ? (v) {
+                                      setState(() => _adjustElevation = v);
+                                      _loadRoute();
+                                    }
+                                  : null,
                             ),
-                            secondary: const Icon(Icons.terrain),
-                            title: const Text('Adjust for elevation'),
-                            subtitle: Text(
-                              _noElevation
-                                  ? 'Elevation unavailable'
-                                  : paceSet
-                                  ? 'Ghost slows uphill and speeds up downhill'
-                                  : 'Enter a pace to use this',
-                            ),
-                            value: _adjustElevation && paceSet && !_noElevation,
-                            onChanged: paceSet && !_noElevation
-                                ? (v) {
-                                    setState(() => _adjustElevation = v);
-                                    _loadRoute();
-                                  }
-                                : null,
                           ),
-                        ),
+                        ],
                         if (_error != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 12),
@@ -640,6 +658,15 @@ class _UploadPageState extends State<UploadPage> {
                               _error!,
                               textAlign: TextAlign.center,
                               style: TextStyle(color: colors.error),
+                            ),
+                          ),
+                        // Only the server being out of reach is worth retrying; a bad GPX stays bad.
+                        if (_error != null && _offline)
+                          Center(
+                            child: TextButton.icon(
+                              onPressed: _loadRoute,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry'),
                             ),
                           ),
                       ],

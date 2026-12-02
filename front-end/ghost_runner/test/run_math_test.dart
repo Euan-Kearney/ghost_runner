@@ -326,6 +326,19 @@ void main() {
       expect(d.update(-1, s(2)), isNull);
       expect(d.update(1, s(7)), isNull);
     });
+    test('the finishing order counts a last pass, cooldown or not', () {
+      final d = OvertakeDetector()..update(5, s(0)); // ghost ahead
+      expect(d.finish(ghostAhead: false), isFalse); // the runner won
+      final e = OvertakeDetector()..update(5, s(0));
+      expect(e.update(-1, s(1)), isFalse);
+      expect(e.update(1, s(2)), isNull); // ghost back ahead, in the cooldown
+      expect(e.finish(ghostAhead: true), isTrue);
+    });
+    test('the finish is no overtake if the order held, or never began', () {
+      final d = OvertakeDetector()..update(5, s(0));
+      expect(d.finish(ghostAhead: true), isNull);
+      expect(OvertakeDetector().finish(ghostAhead: false), isNull);
+    });
   });
 
   group('easeGap', () {

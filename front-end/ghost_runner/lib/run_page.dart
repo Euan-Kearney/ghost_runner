@@ -36,6 +36,7 @@ class RunPage extends StatefulWidget {
     this.elevationGain,
     this.walkToStart = false,
     this.previewOnly = false,
+    this.metres,
   });
 
   final List<List<double>> route; // ghost positions, one per 50ms tick
@@ -47,6 +48,8 @@ class RunPage extends StatefulWidget {
   elevationGain; // metres climbed, null when the GPX has no elevation
   // Just the preview of a saved route: no ghost, so [route] is any points along it.
   final bool previewOnly;
+  // The route's length when [route] falls short of it (saved waypoints stop at the last whole 5m).
+  final double? metres;
 
   /// How long the ghost takes to run the route.
   Duration get ghostTime => tick * route.length;
@@ -124,6 +127,7 @@ class _RunPageState extends State<RunPage> {
     try {
       if (!widget.dummy) {
         await _ensureLocationPermission();
+        if (!mounted || _finished != null) return; // stopped while asking
         _gps =
             Geolocator.getPositionStream(
               locationSettings: runLocationSettings(),
@@ -493,6 +497,10 @@ class _RunPageState extends State<RunPage> {
   /// The runner reached the finish: on to the results.
   void _finish(Duration elapsed) {
     _teardown();
+    // Ghost ahead at the finish = it won (`Attempt.won`).
+    if (_overtakes.finish(ghostAhead: elapsed >= _ghostTime) case final g?) {
+      g ? _ghostPasses++ : _runnerPasses++;
+    }
     // Replace this page's own route, not whatever's on top (the Stop dialog may be open).
     Navigator.of(context).replace(
       oldRoute: ModalRoute.of(context)!,
@@ -619,11 +627,10 @@ class _RunPageState extends State<RunPage> {
                             NeonButton(
                               label: over ? 'Done' : 'Stop',
                               danger: !over,
+                              // Loading included: it can take a while (location permission).
                               onPressed: over
                                   ? () => Navigator.pop(context)
-                                  : started || _waiting || countdown != null
-                                  ? _confirmStop
-                                  : null,
+                                  : _confirmStop,
                             ),
                           ],
                   ),
@@ -777,6 +784,10 @@ class _RunPageState extends State<RunPage> {
     if (_error != null) {
       big = '!';
       small = _error!;
+    } else if (!_waiting && _timer == null && _finished == null) {
+      // Sounds and location permission, before the start check.
+      big = '';
+      small = 'Loading…';
     } else if (_waiting && (!widget.dummy || widget.walkToStart)) {
       final lat = _runnerLat, lon = _runnerLon;
       if (lat == null || lon == null) {
@@ -793,7 +804,7 @@ class _RunPageState extends State<RunPage> {
           : 'To the finish';
     } else if (gap == null) {
       // Blank (same height) until there's a gap to show, except a real run with no fix yet.
-      final noFix = !_waiting && !widget.dummy;
+      final noFix = !_waiting && !widget.dummy && _finished == null;
       big = _waiting ? 'Ready Up' : (noFix ? '--' : '');
       small = noFix ? 'Waiting for GPS…' : '';
     } else {
@@ -839,7 +850,7 @@ class _RunPageState extends State<RunPage> {
 
   /// Route preview: distance, climb and the ghost's time and pace, before heading to the start.
   Widget _preview() {
-    final metres = _ghostAlong.last;
+    final metres = widget.metres ?? _ghostAlong.last;
     final gain = widget.elevationGain;
     return _card(
       Column(
@@ -1198,7 +1209,8 @@ class _ResultsPageState extends State<ResultsPage> {
     return [
       if (won) const Center(child: Text('🏆', style: TextStyle(fontSize: 64))),
       Text(
-        '${won ? 'You beat the ghost' : 'The ghost won'} by ${formatDuration((time - ghostTime).abs())}',
+        // Rounded like the splits' lead (formatDuration alone truncates: 13.9s → 00:13 vs -14).
+        '${won ? 'You beat the ghost' : 'The ghost won'} by ${formatDuration(Duration(seconds: ((time - ghostTime).abs().inMilliseconds / 1000).round()))}',
         textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.titleLarge?.copyWith(color: yours),
       ),

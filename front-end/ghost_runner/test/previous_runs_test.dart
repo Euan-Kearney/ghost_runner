@@ -93,7 +93,8 @@ void main() {
         await settle(tester);
         await tester.tap(find.text('Race the ghost'));
         await settle(tester);
-        await saveParkLoop(tester, seconds: 35); // the race, saved by its results
+        // The race, saved by its results page.
+        await saveParkLoop(tester, seconds: 35);
         await tester.pageBack();
         await settle(tester);
         expect(find.text('00:35'), findsOneWidget);
@@ -190,10 +191,11 @@ void main() {
           for (final s in [
             'Dummy run',
             'Walk to start from current location',
-            'Adjust for elevation',
           ]) {
             expect(find.text(s), findsOneWidget);
           }
+          // It needs a pace, and a copied run has none.
+          expect(find.text('Adjust for elevation'), findsNothing);
           expect(
             tester.widget<NeonButton>(find.byType(NeonButton)).onPressed,
             isNotNull,

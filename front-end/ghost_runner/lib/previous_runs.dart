@@ -184,6 +184,7 @@ class _RoutePageState extends State<RoutePage> {
           dummy: true,
           elevationGain: widget.route.elevationGain,
           previewOnly: true,
+          metres: widget.route.metres,
         ),
       ),
     );

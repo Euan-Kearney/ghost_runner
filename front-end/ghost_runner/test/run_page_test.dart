@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_runner/main.dart';
 import 'package:ghost_runner/run_math.dart';
@@ -103,6 +106,11 @@ void main() {
       expect(find.text('The ghost won by 00:10'), findsOneWidget);
       expect(colorOf(tester, '01:00'), red);
       expect(find.text('🏆'), findsNothing);
+    });
+
+    testWidgets('the margin is rounded like the splits\' lead', (tester) async {
+      await pumpPhone(tester, results(const Duration(milliseconds: 63900)));
+      expect(find.text('The ghost won by 00:14'), findsOneWidget); // 13.9s
     });
 
     // The pace chart's bars, top to bottom: (colour, width as a fraction of the fastest).
@@ -254,5 +262,50 @@ void main() {
     expect(find.text('Ghost time'), findsNothing);
     expect(find.text('Next'), findsNothing);
     expect(find.text('Back'), findsOneWidget);
+  });
+
+  testWidgets('a saved route previews its full distance, not its waypoints\'', (
+    tester,
+  ) async {
+    // The saved waypoints (~0.1 km here) stop at the last whole 5m; the saved
+    // distance is the route's own.
+    await pumpPhone(
+      tester,
+      RunPage(
+        route: waypoints(route, distanceAlong(route)),
+        dummy: true,
+        previewOnly: true,
+        metres: 1234,
+      ),
+    );
+    expect(find.text('1.23 km'), findsOneWidget);
+  });
+
+  testWidgets('while it loads, the run page says so and Stop works', (
+    tester,
+  ) async {
+    // Location permission never answers: the page stays loading.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('flutter.baseflow.com/geolocator'),
+      (_) => Completer<Object?>().future,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('flutter.baseflow.com/geolocator'),
+        null,
+      ),
+    );
+    await pumpPhone(tester, RunPage(route: route, dummy: false));
+    await tester.tap(find.text('Next'));
+    await tester.pump();
+
+    expect(find.text('Loading…'), findsOneWidget);
+    expect(find.text('Waiting for GPS…'), findsNothing);
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    await tester.tap(find.text('Stop').last); // the dialog's
+    await tester.pump();
+    expect(find.text('Run stopped'), findsOneWidget);
+    expect(find.text('Done'), findsOneWidget);
   });
 }

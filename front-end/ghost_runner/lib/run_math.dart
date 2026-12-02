@@ -318,6 +318,14 @@ class OvertakeDetector {
     _last = now;
     return _announced = ahead;
   }
+
+  /// The finishing order ([ghostAhead]: the ghost won), as [update] reports a pass. The
+  /// smoothed gap lags and the cooldown may hold one back, so a pass in the last moments
+  /// would otherwise go uncounted.
+  bool? finish({required bool ghostAhead}) {
+    if (_announced == null || ghostAhead == _announced) return null;
+    return _announced = ghostAhead;
+  }
 }
 
 /// Run time between status reports ("Ghost is X metres ahead").
