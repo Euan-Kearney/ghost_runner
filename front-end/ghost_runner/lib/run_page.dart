@@ -928,11 +928,13 @@ List<Widget> statRows(
 /// overtakes and the splits. Green where the runner did better, red where the ghost did.
 /// The GPX file's own run (no ghost) shows its time, pace, distance and a chart of its splits.
 class ResultsPage extends StatefulWidget {
-  const ResultsPage({super.key, required this.attempt, this.run});
+  const ResultsPage({super.key, required this.attempt, this.run, this.onRace});
 
   final Attempt attempt;
   // The run just finished, saved as the page opens. Null for an attempt opened from Previous runs.
   final RunPage? run;
+  // A saved attempt: race a ghost copying it.
+  final VoidCallback? onRace;
 
   @override
   State<ResultsPage> createState() => _ResultsPageState();
@@ -1008,11 +1010,14 @@ class _ResultsPageState extends State<ResultsPage> {
                       onPressed: () =>
                           Navigator.popUntil(context, (route) => route.isFirst),
                     )
-                  else
+                  else ...[
                     NeonButton(
                       label: 'Back',
                       onPressed: () => Navigator.pop(context),
                     ),
+                    if (widget.onRace != null)
+                      NeonButton(label: 'Race', onPressed: widget.onRace),
+                  ],
                 ],
               ),
             ),

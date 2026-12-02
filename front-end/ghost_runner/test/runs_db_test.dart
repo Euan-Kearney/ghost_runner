@@ -222,6 +222,10 @@ void main() {
     );
     await saveRun(source(), route, null, fastest, () async => null);
     expect(await pbTrace(id), [(0, 0), (20, 250), (40, 499.5)]);
+    final slower = (await attemptsOf(
+      id,
+    )).firstWhere((a) => a.time.inSeconds == 60);
+    expect(await attemptTrace(slower.id!), [(0, 0), (1, 10)]);
   });
 
   test('no PB trace without attempts that have one', () async {

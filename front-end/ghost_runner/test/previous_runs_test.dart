@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:ghost_runner/main.dart';
 import 'package:ghost_runner/previous_runs.dart';
 import 'package:ghost_runner/runs_db.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -110,4 +111,46 @@ void main() {
       ),
     );
   });
+
+  testWidgets(
+    'Race from an attempt: the ghost copies it, only the toggles left',
+    (tester) async {
+      await saveParkLoop(tester);
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(const MaterialApp(home: PreviousRunsPage()));
+          await settle(tester);
+          await tester.tap(find.text('Park loop'));
+          await settle(tester);
+          await tester.tap(find.text('00:40'));
+          await settle(tester);
+          await tester.tap(find.text('Race'));
+          await settle(tester);
+
+          expect(find.text('Ghost copies your 00:40 run'), findsOneWidget);
+          expect(find.text('GPX'), findsNothing);
+          expect(find.text('Run name (optional)'), findsNothing);
+          expect(find.text('Race PB'), findsNothing);
+          expect(find.text('Ghost pace (min/km)'), findsNothing);
+          for (final s in [
+            'Dummy run',
+            'Walk to start from current location',
+            'Adjust for elevation',
+          ]) {
+            expect(find.text(s), findsOneWidget);
+          }
+          expect(
+            tester.widget<NeonButton>(find.byType(NeonButton)).onPressed,
+            isNotNull,
+          );
+        },
+        () => MockClient(
+          (_) async => http.Response(
+            jsonEncode({'route': route, 'noTimestamps': false}),
+            200,
+          ),
+        ),
+      );
+    },
+  );
 }

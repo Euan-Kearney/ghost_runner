@@ -291,12 +291,20 @@ Future<String> routeGpx(int routeId) async {
 
 /// The PB's (fastest attempt's) (seconds, metres along) about once a second, for the
 /// ghost to replay; null if no attempt has a trace.
-Future<List<(double, double)>?> pbTrace(int routeId) async {
+Future<List<(double, double)>?> pbTrace(int routeId) =>
+    _trace('route_id = ?', routeId);
+
+/// One attempt's (seconds, metres along), for the ghost to replay; null without a trace.
+Future<List<(double, double)>?> attemptTrace(int attemptId) =>
+    _trace('id = ?', attemptId);
+
+/// The fastest matching attempt's trace as (seconds, metres along).
+Future<List<(double, double)>?> _trace(String where, int arg) async {
   final rows = await (await runsDb()).query(
     'attempts',
     columns: ['trace'],
-    where: "route_id = ? AND trace != '[]'",
-    whereArgs: [routeId],
+    where: "$where AND trace != '[]'",
+    whereArgs: [arg],
     orderBy: 'time_ms',
     limit: 1,
   );

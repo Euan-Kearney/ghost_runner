@@ -218,12 +218,14 @@ class HomePage extends StatelessWidget {
 }
 
 /// Upload a GPX and race its ghost; or, given a saved [routeId], race that route again
-/// (no upload or name, plus Race PB).
+/// (no upload or name, plus Race PB); given a [replay] attempt of it too, the ghost
+/// copies that attempt (no pace either).
 class UploadPage extends StatefulWidget {
-  const UploadPage({super.key, this.routeId, this.routeName = ''});
+  const UploadPage({super.key, this.routeId, this.routeName = '', this.replay});
 
   final int? routeId;
   final String routeName;
+  final Attempt? replay;
 
   @override
   State<UploadPage> createState() => _UploadPageState();
@@ -248,9 +250,10 @@ class _UploadPageState extends State<UploadPage> {
   bool _loading = false;
   String? _error;
   int _requestId = 0; // only the latest upload may update the state
-  // Saved route only: the ghost replays the PB's trace on the route's waypoints.
-  bool _racePb = false;
-  List<(double, double)>? _pbTrace; // null: no PB with a trace yet
+  // Saved route only: the ghost replays the PB's (or [UploadPage.replay]'s) trace on the
+  // route's waypoints.
+  late bool _replaying = widget.replay != null;
+  List<(double, double)>? _trace; // null: no trace to replay
   List<List<double>>? _points;
 
   @override
@@ -262,9 +265,12 @@ class _UploadPageState extends State<UploadPage> {
   /// A saved route: its GPX stands in for the picked file.
   Future<void> _loadSaved(int id) async {
     try {
-      final (gpx, pb, points) = await (
+      final (gpx, trace, points) = await (
         routeGpx(id),
-        pbTrace(id),
+        switch (widget.replay?.id) {
+          final attempt? => attemptTrace(attempt),
+          null => pbTrace(id),
+        },
         routePoints(id),
       ).wait;
       if (!mounted) return;
@@ -274,7 +280,7 @@ class _UploadPageState extends State<UploadPage> {
         size: bytes.length,
         bytes: bytes,
       );
-      _pbTrace = pb;
+      _trace = trace;
       _points = points;
     } catch (e) {
       debugPrint('Load saved route: $e');
@@ -358,7 +364,7 @@ class _UploadPageState extends State<UploadPage> {
   }
 
   Future<void> _go() async {
-    final pb = _racePb ? _pbTrace : null;
+    final pb = _replaying ? _trace : null;
     if (pb == null) {
       if (!isValidPace(_pace) || (_noTimestamps && _pace.isEmpty)) {
         setState(() => _paceError = true);
@@ -380,7 +386,12 @@ class _UploadPageState extends State<UploadPage> {
             name: _nameController.text,
             gpx: utf8.decode(file.bytes!, allowMalformed: true),
             hasTimestamps: !_noTimestamps,
-            pace: pb != null ? 'PB' : _pace,
+            // What the ghost was, shown as "vs … ghost" in the attempts.
+            pace: switch ((pb, widget.replay)) {
+              (null, _) => _pace,
+              (_, final a?) => '${formatDuration(a.time)} run',
+              _ => 'PB',
+            },
             elevation: _elevation,
           ),
           elevationGain: _elevationGain,
@@ -396,13 +407,14 @@ class _UploadPageState extends State<UploadPage> {
     final colors = Theme.of(context).colorScheme;
     final paceValid = isValidPace(_pace);
     final paceSet = paceValid && _pace.isNotEmpty;
-    final pb = _pbTrace;
+    final pb = _trace;
     // Racing the PB needs no server, so a server error doesn't stop it.
     final canStart =
         _file != null &&
         !_loading &&
-        (_error == null || (_racePb && pb != null));
+        (_error == null || (_replaying && pb != null));
     final saved = widget.routeId != null;
+    final replay = widget.replay;
 
     return Scaffold(
       appBar: AppBar(backgroundColor: Colors.transparent),
@@ -432,6 +444,17 @@ class _UploadPageState extends State<UploadPage> {
                             textAlign: TextAlign.center,
                             style: neonText(30),
                           ),
+                          if (replay != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Ghost copies your ${formatDuration(replay.time)} run',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white60),
+                              ),
+                            ),
+                        ],
+                        if (saved && replay == null) ...[
                           const SizedBox(height: 16),
                           Card(
                             child: SwitchListTile(
@@ -445,17 +468,18 @@ class _UploadPageState extends State<UploadPage> {
                                     ? 'No PB to race yet'
                                     : 'Ghost runs your PB, ${formatDuration(Duration(milliseconds: (pb.last.$1 * 1000).round()))}',
                               ),
-                              value: _racePb && pb != null,
+                              value: _replaying && pb != null,
                               onChanged: pb == null
                                   ? null
                                   : (v) => setState(() {
-                                      _racePb = v;
+                                      _replaying = v;
                                       if (v) _paceController.clear();
                                       _paceError = false;
                                     }),
                             ),
                           ),
-                        ] else ...[
+                        ],
+                        if (!saved) ...[
                           Card(
                             child: ListTile(
                               contentPadding: const EdgeInsets.fromLTRB(
@@ -501,38 +525,40 @@ class _UploadPageState extends State<UploadPage> {
                             ),
                           ),
                         ],
-                        const SizedBox(height: 16),
-                        Focus(
-                          onFocusChange: (focused) {
-                            if (!focused) setState(() => _paceError = true);
-                          },
-                          child: TextField(
-                            controller: _paceController,
-                            enabled: !_racePb,
-                            keyboardType: TextInputType.datetime,
-                            onChanged: (_) {
-                              setState(() => _paceError = false);
-                              if (_loadedKey != _routeKey) _loadRoute();
+                        if (replay == null) ...[
+                          const SizedBox(height: 16),
+                          Focus(
+                            onFocusChange: (focused) {
+                              if (!focused) setState(() => _paceError = true);
                             },
-                            decoration: InputDecoration(
-                              labelText: 'Ghost pace (min/km)',
-                              hintText: '05:30',
-                              prefixIcon: const Icon(Icons.speed),
-                              helperText: _racePb
-                                  ? 'Racing your PB'
-                                  : _noTimestamps
-                                  ? 'GPX file has no timestamps, so enter a pace instead'
-                                  : 'Leave blank to match the original run',
-                              errorText: !_paceError
-                                  ? null
-                                  : !paceValid
-                                  ? 'Use mm:ss, e.g. 05:30'
-                                  : _noTimestamps && _pace.isEmpty
-                                  ? 'Enter a pace: this GPX has no timestamps'
-                                  : null,
+                            child: TextField(
+                              controller: _paceController,
+                              enabled: !_replaying,
+                              keyboardType: TextInputType.datetime,
+                              onChanged: (_) {
+                                setState(() => _paceError = false);
+                                if (_loadedKey != _routeKey) _loadRoute();
+                              },
+                              decoration: InputDecoration(
+                                labelText: 'Ghost pace (min/km)',
+                                hintText: '05:30',
+                                prefixIcon: const Icon(Icons.speed),
+                                helperText: _replaying
+                                    ? 'Racing your PB'
+                                    : _noTimestamps
+                                    ? 'GPX file has no timestamps, so enter a pace instead'
+                                    : 'Leave blank to match the original run',
+                                errorText: !_paceError
+                                    ? null
+                                    : !paceValid
+                                    ? 'Use mm:ss, e.g. 05:30'
+                                    : _noTimestamps && _pace.isEmpty
+                                    ? 'Enter a pace: this GPX has no timestamps'
+                                    : null,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                         const SizedBox(height: 16),
                         Card(
                           child: SwitchListTile(

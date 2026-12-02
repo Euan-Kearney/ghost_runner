@@ -364,7 +364,21 @@ class _RoutePageState extends State<RoutePage> {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) => ResultsPage(attempt: a)),
+            MaterialPageRoute(
+              builder: (_) => ResultsPage(
+                attempt: a,
+                onRace: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => UploadPage(
+                      routeId: widget.route.id,
+                      routeName: _name,
+                      replay: a,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
