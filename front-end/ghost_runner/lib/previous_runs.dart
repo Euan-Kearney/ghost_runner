@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'main.dart';
 import 'run_page.dart';
@@ -22,7 +23,7 @@ class _PreviousRunsPageState extends State<PreviousRunsPage> {
       context,
     ).textTheme.bodyMedium?.copyWith(color: Colors.white60);
     return Scaffold(
-      appBar: AppBar(backgroundColor: Colors.transparent),
+      appBar: titleBar(),
       body: SafeArea(
         child: FutureBuilder(
           future: _routes,
@@ -40,7 +41,6 @@ class _PreviousRunsPageState extends State<PreviousRunsPage> {
                 child: ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
-                    ...appHeader,
                     TextField(
                       onChanged: (v) => setState(() => _query = v.trim()),
                       decoration: const InputDecoration(
@@ -148,12 +148,13 @@ class _RoutePageState extends State<RoutePage> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rename run'),
+        title: const Text('Rename route'),
         content: TextFormField(
           initialValue: _name,
           onChanged: (v) => typed = v,
           autofocus: true,
           textCapitalization: TextCapitalization.sentences,
+          inputFormatters: [LengthLimitingTextInputFormatter(maxRouteName)],
           onFieldSubmitted: (v) => Navigator.pop(context, v),
         ),
         actions: [
@@ -238,6 +239,9 @@ class _RoutePageState extends State<RoutePage> {
                                     _name,
                                     textAlign: TextAlign.center,
                                     style: neonText(30),
+                                    // Names from before [maxRouteName] can be longer.
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 IconButton(

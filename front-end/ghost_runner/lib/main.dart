@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_soloud/flutter_soloud.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
@@ -70,6 +71,16 @@ class MyApp extends StatelessWidget {
           outline: _outline,
           error: Color(0xFFFF4D6D),
         ),
+        // A running app: 48dp touch targets on every platform, desktop browsers included.
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        // No green tint when content scrolls under the app bar.
+        appBarTheme: const AppBarTheme(scrolledUnderElevation: 0),
+        // Tiles sit in cards: round their highlight to match.
+        listTileTheme: ListTileThemeData(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+        ),
         cardTheme: CardThemeData(
           color: _surface,
           elevation: 0,
@@ -82,6 +93,9 @@ class MyApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationThemeData(
           filled: true,
           fillColor: _surface,
+          hintStyle: const TextStyle(
+            color: Colors.white38,
+          ), // not mistaken for typed text
           border: border,
           enabledBorder: border,
           focusedBorder: border.copyWith(
@@ -139,7 +153,15 @@ class NeonButton extends StatelessWidget {
   }
 }
 
-/// Title and tagline at the top of the home and upload pages.
+/// App bar of the pages under home: the app's name beside Back, in place of [appHeader]
+/// (which would push the upload page's Start off a phone screen).
+AppBar titleBar() => AppBar(
+  backgroundColor: Colors.transparent,
+  centerTitle: true,
+  title: Text('Ghost Runner', style: neonText(24)),
+);
+
+/// Title and tagline at the top of the home page.
 const appHeader = [
   SizedBox(height: 12),
   Text('👻', textAlign: TextAlign.center, style: TextStyle(fontSize: 56)),
@@ -443,7 +465,7 @@ class _UploadPageState extends State<UploadPage> {
     final replay = widget.replay;
 
     return Scaffold(
-      appBar: AppBar(backgroundColor: Colors.transparent),
+      appBar: titleBar(),
       body: SafeArea(
         child: LayoutBuilder(
           // Fill the window when it's tall enough, scroll when it isn't (small desktop windows).
@@ -463,12 +485,13 @@ class _UploadPageState extends State<UploadPage> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ...appHeader,
                         if (saved) ...[
                           Text(
                             widget.routeName,
                             textAlign: TextAlign.center,
                             style: neonText(30),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
                           if (replay != null)
                             Padding(
@@ -484,9 +507,6 @@ class _UploadPageState extends State<UploadPage> {
                           const SizedBox(height: 16),
                           Card(
                             child: SwitchListTile(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                              ),
                               secondary: const Icon(Icons.emoji_events),
                               title: const Text('Race PB'),
                               subtitle: Text(
@@ -541,6 +561,9 @@ class _UploadPageState extends State<UploadPage> {
                           TextField(
                             controller: _nameController,
                             textCapitalization: TextCapitalization.sentences,
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(maxRouteName),
+                            ],
                             decoration: InputDecoration(
                               labelText: 'Run name (optional)',
                               hintText: _file == null
@@ -590,9 +613,6 @@ class _UploadPageState extends State<UploadPage> {
                         const SizedBox(height: 16),
                         Card(
                           child: SwitchListTile(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
                             secondary: const Icon(Icons.smart_toy_outlined),
                             title: const Text('Dummy run'),
                             subtitle: const Text(
@@ -605,9 +625,6 @@ class _UploadPageState extends State<UploadPage> {
                         const SizedBox(height: 16),
                         Card(
                           child: SwitchListTile(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
                             secondary: const Icon(Icons.directions_walk),
                             title: const Text(
                               'Walk to start from current location',
@@ -628,9 +645,6 @@ class _UploadPageState extends State<UploadPage> {
                           const SizedBox(height: 16),
                           Card(
                             child: SwitchListTile(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                              ),
                               secondary: const Icon(Icons.terrain),
                               title: const Text('Adjust for elevation'),
                               subtitle: Text(

@@ -101,6 +101,14 @@ bool atStart(double lat, double lon, List<List<double>> route) =>
 double metresToStart(double lat, double lon, List<List<double>> route) =>
     max(0, metresTo(lat, lon, route.first) - startRadius);
 
+/// The map's bottom padding when fitting the camera: [bottom] (room for the panel and
+/// buttons) on a tall screen, less on a short one so the route keeps 40% of [height].
+double fitBottom(
+  double height, {
+  required double top,
+  required double bottom,
+}) => min(bottom, max(0, height * 0.6 - top));
+
 /// Metres from the start of [route] to each of its points.
 List<double> distanceAlong(List<List<double>> route) {
   final along = <double>[0];

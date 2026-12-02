@@ -70,6 +70,15 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('Rename'));
     await settle(tester);
+    expect(find.text('Rename route'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'x' * 60);
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).last)
+          .controller
+          .text,
+      'x' * maxRouteName,
+    );
     await tester.enterText(find.byType(TextField).last, 'Sunday 5k');
     await tester.tap(find.text('Save'));
     await settle(tester);
@@ -124,6 +133,11 @@ void main() {
     await tester.tap(find.textContaining('Ridiculously'));
     await settle(tester);
     expect(tester.takeException(), isNull);
+    // Names saved before the length cap still fit: two lines at most.
+    expect(
+      tester.widget<Text>(find.textContaining('Ridiculously')).maxLines,
+      2,
+    );
     // The long name fills the list; the attempt is a scroll away.
     await tester.drag(find.byType(ListView), const Offset(0, -400));
     await tester.pumpAndSettle();

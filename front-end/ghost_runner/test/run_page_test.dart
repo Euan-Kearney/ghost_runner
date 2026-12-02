@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_runner/main.dart';
 import 'package:ghost_runner/run_math.dart';
@@ -45,6 +46,67 @@ void main() {
     expect(find.text('👻'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a failed start is red, explains itself and can be retried', (
+    tester,
+  ) async {
+    await pumpPhone(tester, RunPage(route: route, dummy: true));
+    await tester.tap(find.text('Next'));
+    await tester.pump(); // SoLoud isn't initialised in tests: an error
+    final red = Theme.of(tester.element(find.text('!'))).colorScheme.error;
+    expect(tester.widget<Text>(find.text('!')).style?.color, red);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Done'), findsOneWidget);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(find.text('!'), findsOneWidget); // still no sound in tests
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the 🏁 and 🏆 stand above their point, clear of the runners', (
+    tester,
+  ) async {
+    await pumpPhone(tester, RunPage(route: route, dummy: true));
+    final markers = tester
+        .widget<MarkerLayer>(find.byType(MarkerLayer))
+        .markers;
+    expect(markers, hasLength(2)); // just the flags before the run
+    for (final m in markers) {
+      expect(m.alignment, Alignment.topCenter);
+    }
+  });
+
+  testWidgets('a screen reader hears one map, not a button of emoji', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await pumpPhone(tester, RunPage(route: route, dummy: true));
+    expect(find.bySemanticsLabel('Map of the route'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('🏁|🏆')), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('on a wide screen the panel and buttons stay phone-width', (
+    tester,
+  ) async {
+    await pumpPhone(tester, RunPage(route: route, dummy: true));
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pump();
+    expect(
+      tester
+          .getSize(
+            find
+                .ancestor(
+                  of: find.text('Route preview'),
+                  matching: find.byType(Container),
+                )
+                .first,
+          )
+          .width,
+      lessThanOrEqualTo(520),
+    );
   });
 
   testWidgets('preview shows -- for elevation gain without elevation', (
@@ -201,6 +263,15 @@ void main() {
       );
     });
 
+    testWidgets('on a wide screen the results stay phone-width', (
+      tester,
+    ) async {
+      await pumpPhone(tester, results(const Duration(seconds: 40)));
+      tester.view.physicalSize = const Size(1440, 900);
+      await tester.pump();
+      expect(tester.getSize(find.byType(Table)).width, lessThanOrEqualTo(520));
+    });
+
     testWidgets('Finish goes home, past the upload page', (tester) async {
       await pumpPhone(tester, const Text('Home'));
       tester.state<NavigatorState>(find.byType(Navigator))
@@ -305,7 +376,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Stop').last); // the dialog's
     await tester.pump();
-    expect(find.text('Run stopped'), findsOneWidget);
+    expect(find.text('Run stopped, not saved'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
   });
 }

@@ -184,6 +184,9 @@ Future<void> saveRun(
   }
 }
 
+/// Longest name that can be typed for a route (two lines of its title on a phone).
+const maxRouteName = 40;
+
 /// A route's name when none is typed: the GPX file name without `.gpx`.
 String defaultRouteName(String fileName) =>
     fileName.replaceFirst(RegExp(r'\.gpx$', caseSensitive: false), '');

@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 
 import 'package:ghost_runner/main.dart';
 import 'package:ghost_runner/run_page.dart';
+import 'package:ghost_runner/runs_db.dart';
 
 /// Picks a dummy GPX file without a dialog, remembering the filter it was asked for.
 class _FakePicker extends FilePickerPlatform {
@@ -206,6 +207,38 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('mm:ss'), findsNothing);
+  });
+
+  testWidgets('on a phone, Start is on screen without scrolling', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pickGpx(
+      tester,
+      {
+        'route': [
+          [0, 0],
+          [0, 0.001],
+        ],
+      },
+      () async {
+        expect(
+          tester.getRect(find.text('Start')).bottom,
+          lessThanOrEqualTo(915),
+        );
+      },
+    );
+  });
+
+  testWidgets('a run name is capped at $maxRouteName characters', (
+    tester,
+  ) async {
+    await openUpload(tester);
+    final name = find.widgetWithText(TextField, 'Run name (optional)');
+    await tester.enterText(name, 'x' * 60);
+    expect(tester.widget<TextField>(name).controller!.text, 'x' * maxRouteName);
   });
 
   testWidgets('a zero pace says so, not "use mm:ss"', (tester) async {

@@ -141,18 +141,19 @@ class _RunPageState extends State<RunPage> {
               // Dropouts (e.g. Chrome's fake GPS errors before every fix) just skip a fix; the tracker copes.
             }, onError: (Object e) => debugPrint('GPS: $e'));
       }
-      _footsteps = await _loadWithFilter('assets/audio/Footsteps.mp3');
-      _breathing = await _loadWithFilter('assets/audio/breathing.wav');
-      _heartbeat = await SoLoud.instance.loadAsset(
+      // ??=: Retry after an error keeps what already loaded.
+      _footsteps ??= await _loadWithFilter('assets/audio/Footsteps.mp3');
+      _breathing ??= await _loadWithFilter('assets/audio/breathing.wav');
+      _heartbeat ??= await SoLoud.instance.loadAsset(
         'assets/audio/heartbeat.wav',
       );
-      _ghostOvertakes = await SoLoud.instance.loadAsset(
+      _ghostOvertakes ??= await SoLoud.instance.loadAsset(
         'assets/audio/ghost_overtake.mp3',
       );
-      _runnerOvertakes = await SoLoud.instance.loadAsset(
+      _runnerOvertakes ??= await SoLoud.instance.loadAsset(
         'assets/audio/runner_overtake.mp3',
       );
-      _countdownTick = await SoLoud.instance.loadAsset(
+      _countdownTick ??= await SoLoud.instance.loadAsset(
         'assets/audio/countdown_tick.wav',
       );
     } catch (e) {
@@ -174,6 +175,12 @@ class _RunPageState extends State<RunPage> {
   /// Preview accepted: on to the start check.
   void _next() {
     setState(() => _previewing = false);
+    _prepare();
+  }
+
+  /// After an error (e.g. location turned off, then on): load and ask again.
+  void _retry() {
+    setState(() => _error = null);
     _prepare();
   }
 
@@ -217,15 +224,20 @@ class _RunPageState extends State<RunPage> {
         _latLng(widget.route.first),
         LatLng(_runnerLat!, _runnerLon!),
       ],
-      padding: const EdgeInsets.fromLTRB(
-        48,
-        90,
-        48,
-        350,
-      ), // clear of clock, panel and buttons
+      padding: _fitPadding(48, 90, 350), // clear of clock, panel and buttons
       maxZoom: 17,
     ),
   );
+
+  /// Camera fit padding: [bottom] clears the panel and buttons, shrunk on short screens
+  /// (small phones, landscape) so what's fitted isn't squeezed out of sight.
+  EdgeInsets _fitPadding(double side, double top, double bottom) =>
+      EdgeInsets.fromLTRB(
+        side,
+        top,
+        side,
+        fitBottom(MediaQuery.sizeOf(context).height, top: top, bottom: bottom),
+      );
 
   void _ready() {
     _walkTimer?.cancel();
@@ -247,7 +259,7 @@ class _RunPageState extends State<RunPage> {
   // Adapted from https://pub.dev/packages/geolocator
   Future<void> _ensureLocationPermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw 'Location services are disabled.';
+      throw 'Location is turned off. Turn it on, then Retry.';
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -255,7 +267,8 @@ class _RunPageState extends State<RunPage> {
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      throw 'Location permission is needed to hear the ghost.';
+      throw 'Location permission is needed to hear the ghost. '
+          'Allow it in settings, then Retry.';
     }
   }
 
@@ -489,7 +502,7 @@ class _RunPageState extends State<RunPage> {
   void _stop() {
     _teardown();
     setState(() {
-      _finished = 'Run stopped';
+      _finished = 'Run stopped, not saved';
       _countdown = null; // stopped mid-countdown: drop the frozen number
     });
   }
@@ -557,7 +570,15 @@ class _RunPageState extends State<RunPage> {
     return Scaffold(
       body: Stack(
         children: [
-          Positioned.fill(child: _map()),
+          // One labelled map for screen readers, not the map's gestures as a "button" of
+          // emoji; the panel below reads out the gap.
+          Positioned.fill(
+            child: Semantics(
+              label: 'Map of the route',
+              image: true,
+              child: ExcludeSemantics(child: _map()),
+            ),
+          ),
           // Under the controls so Pause/Stop stay visible during the countdown.
           if (countdown != null ||
               (_elapsed.inSeconds < 1 && !over && !_waiting && !_previewing))
@@ -565,82 +586,90 @@ class _RunPageState extends State<RunPage> {
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!_previewing)
-                    Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        _clock(),
-                        if (widget.dummy && started)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton(
-                              onPressed: _skip,
-                              style: TextButton.styleFrom(
-                                foregroundColor: neon,
-                                backgroundColor: Colors.black.withValues(
-                                  alpha: 0.8,
+              // Phone-width controls on a wide screen; the map still fills it.
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!_previewing)
+                        Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            _clock(),
+                            if (widget.dummy && started)
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: _skip,
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: neon,
+                                    backgroundColor: Colors.black.withValues(
+                                      alpha: 0.8,
+                                    ),
+                                    side: BorderSide(
+                                      color: neon.withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  child: const Text('Skip'),
                                 ),
-                                side: BorderSide(
-                                  color: neon.withValues(alpha: 0.4),
-                                ),
                               ),
-                              child: const Text('Skip'),
-                            ),
-                          ),
-                      ],
-                    ),
-                  const Spacer(),
-                  _previewing
-                      ? _preview()
-                      : countdown != null
-                      ? const SizedBox.shrink() // hidden under the countdown
-                      : _panel(),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    spacing: 24,
-                    children: _previewing
-                        ? [
-                            NeonButton(
-                              label: 'Back',
-                              onPressed: () => Navigator.pop(context),
-                            ),
-                            if (!widget.previewOnly)
-                              NeonButton(label: 'Next', onPressed: _next),
-                          ]
-                        : [
-                            if (_waiting && !over)
-                              NeonButton(
-                                label: 'Ready',
-                                onPressed: _atStart ? _ready : null,
-                              ),
-                            if (shown)
-                              NeonButton(
-                                label: started && !_runTime.isRunning
-                                    ? 'Go'
-                                    : 'Pause',
-                                onPressed: started ? _togglePause : null,
-                              ),
-                            NeonButton(
-                              label: over ? 'Done' : 'Stop',
-                              danger: !over,
-                              // Loading included: it can take a while (location permission).
-                              onPressed: over
-                                  ? () => Navigator.pop(context)
-                                  : _confirmStop,
-                            ),
                           ],
+                        ),
+                      const Spacer(),
+                      _previewing
+                          ? _preview()
+                          : countdown != null
+                          ? const SizedBox.shrink() // hidden under the countdown
+                          : _panel(),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 24,
+                        children: _previewing
+                            ? [
+                                NeonButton(
+                                  label: 'Back',
+                                  onPressed: () => Navigator.pop(context),
+                                ),
+                                if (!widget.previewOnly)
+                                  NeonButton(label: 'Next', onPressed: _next),
+                              ]
+                            : [
+                                if (_waiting && !over)
+                                  NeonButton(
+                                    label: 'Ready',
+                                    onPressed: _atStart ? _ready : null,
+                                  ),
+                                if (shown)
+                                  NeonButton(
+                                    label: started && !_runTime.isRunning
+                                        ? 'Go'
+                                        : 'Pause',
+                                    onPressed: started ? _togglePause : null,
+                                  ),
+                                if (_error != null)
+                                  NeonButton(label: 'Retry', onPressed: _retry),
+                                NeonButton(
+                                  label: over ? 'Done' : 'Stop',
+                                  danger: !over,
+                                  // Loading included: it can take a while (location permission).
+                                  onPressed: over
+                                      ? () => Navigator.pop(context)
+                                      : _confirmStop,
+                                ),
+                              ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Esri, HERE, Garmin, © OpenStreetMap contributors',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 10, color: Colors.white38),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Esri, HERE, Garmin, © OpenStreetMap contributors',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 10, color: Colors.white38),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -697,12 +726,7 @@ class _RunPageState extends State<RunPage> {
         // The whole route for the preview; _prepare then moves to the start, and _follow takes over once running.
         initialCameraFit: CameraFit.coordinates(
           coordinates: _line,
-          padding: const EdgeInsets.fromLTRB(
-            32,
-            40,
-            32,
-            400,
-          ), // clear of the panel and buttons
+          padding: _fitPadding(32, 40, 400), // clear of the panel and buttons
           maxZoom: 17,
         ),
       ),
@@ -721,42 +745,44 @@ class _RunPageState extends State<RunPage> {
         _routeLayer(runner != null),
         MarkerLayer(
           markers: [
-            _marker(widget.route.last, '🏆', 'Finish', size: 44),
+            _flag(widget.route.last, '🏆'),
             // Over the finish, which shares its spot on a loop; 🏁 reads as finish too.
-            _marker(widget.route.first, '🏁', 'Start', size: 44),
-            if (!_waiting && !_previewing)
-              _marker(ghost, '👻', 'Ghost'), // it'd sit on the flag
-            if (runner != null) _marker(runner, '👟', 'You'),
+            _flag(widget.route.first, '🏁'),
+            if (!_waiting && !_previewing) _marker(ghost, '👻'),
+            if (runner != null) _marker(runner, '👟'),
             // Before the run the runner isn't on the route yet: show the raw GPS fix.
             if (runner == null && _runnerLat != null)
-              _marker([_runnerLon!, _runnerLat!], '👟', 'You'),
+              _marker([_runnerLon!, _runnerLat!], '👟'),
           ],
         ),
       ],
     );
   }
 
+  /// The 🏁 / 🏆, big (44px) and standing above its point like a pin, so the ghost and
+  /// runner on the point stay visible.
+  Marker _flag(List<double> p, String emoji) =>
+      _marker(p, emoji, size: 44, alignment: Alignment.topCenter);
+
   /// Small by default (24px ≈ 16m at zoom 17) so the ghost and runner don't hide each other until very close.
   Marker _marker(
     List<double> p,
-    String emoji,
-    String label, {
+    String emoji, {
     double size = 24,
+    Alignment? alignment,
   }) => Marker(
     point: _latLng(p),
     width: size,
     height: size,
-    child: Semantics(
-      label: label,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.black,
-          shape: BoxShape.circle,
-          border: Border.all(color: neon, width: size > 30 ? 2 : 1.5),
-        ),
-        alignment: Alignment.center,
-        child: Text(emoji, style: TextStyle(fontSize: size / 2)),
+    alignment: alignment,
+    child: Container(
+      decoration: BoxDecoration(
+        color: Colors.black,
+        shape: BoxShape.circle,
+        border: Border.all(color: neon, width: size > 30 ? 2 : 1.5),
       ),
+      alignment: Alignment.center,
+      child: Text(emoji, style: TextStyle(fontSize: size / 2)),
     ),
   );
 
@@ -780,6 +806,8 @@ class _RunPageState extends State<RunPage> {
   Widget _panel() {
     final textTheme = Theme.of(context).textTheme;
     final gap = _gap;
+    // Paused keeps saying who's ahead.
+    final paused = !_runTime.isRunning && _finished == null ? 'Paused · ' : '';
     final String big, small;
     if (_error != null) {
       big = '!';
@@ -788,7 +816,9 @@ class _RunPageState extends State<RunPage> {
       // Sounds and location permission, before the start check.
       big = '';
       small = 'Loading…';
-    } else if (_waiting && (!widget.dummy || widget.walkToStart)) {
+    } else if (_waiting &&
+        _finished == null &&
+        (!widget.dummy || widget.walkToStart)) {
       final lat = _runnerLat, lon = _runnerLon;
       if (lat == null || lon == null) {
         big = '--';
@@ -799,22 +829,20 @@ class _RunPageState extends State<RunPage> {
       }
     } else if (_elapsed >= _ghostTime) {
       big = '${(_ghostAlong.last - _tracker.metres).round()} m';
-      small = !_runTime.isRunning && _finished == null
-          ? 'Paused'
-          : 'To the finish';
+      small = '${paused}To the finish';
     } else if (gap == null) {
       // Blank (same height) until there's a gap to show, except a real run with no fix yet.
       final noFix = !_waiting && !widget.dummy && _finished == null;
-      big = _waiting ? 'Ready Up' : (noFix ? '--' : '');
+      big = _waiting && _finished == null ? 'Ready Up' : (noFix ? '--' : '');
       small = noFix ? 'Waiting for GPS…' : '';
     } else {
       big = '${gap.abs().round()} m';
-      small = !_runTime.isRunning && _finished == null
-          ? 'Paused'
-          : (gap >= 0 ? 'Ghost ahead' : 'Ghost behind');
+      small = '$paused${gap >= 0 ? 'Ghost ahead' : 'Ghost behind'}';
     }
-    // Green while the runner leads, red while the ghost does.
-    final color = (gap ?? 0) > 0 ? Theme.of(context).colorScheme.error : neon;
+    // Green while the runner leads, red while the ghost does (or on an error).
+    final color = _error != null || (gap ?? 0) > 0
+        ? Theme.of(context).colorScheme.error
+        : neon;
     final bigStyle = neonText(44).copyWith(
       color: color,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -1004,10 +1032,16 @@ class _ResultsPageState extends State<ResultsPage> {
       body: SafeArea(
         child: Stack(
           children: [
-            ListView(
-              // Bottom: room to scroll the last split up clear of the buttons (120px).
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16 + 120 + 16),
-              children: a.original ? _original(a) : _raced(a),
+            // Phone-width on a wide screen, like the other pages.
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: ListView(
+                  // Bottom: room to scroll the last split up clear of the buttons (120px).
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16 + 120 + 16),
+                  children: a.original ? _original(a) : _raced(a),
+                ),
+              ),
             ),
             Positioned(
               left: 0,

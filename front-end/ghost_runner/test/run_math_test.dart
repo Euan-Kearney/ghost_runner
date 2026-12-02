@@ -341,6 +341,18 @@ void main() {
     });
   });
 
+  group('fitBottom', () {
+    test('a tall screen keeps the room asked for', () {
+      expect(fitBottom(915, top: 40, bottom: 400), 400);
+    });
+    test('a short screen leaves the route at least 40% of the height', () {
+      for (final height in [568.0, 412.0]) {
+        final bottom = fitBottom(height, top: 40, bottom: 400);
+        expect(height - 40 - bottom, greaterThanOrEqualTo(height * 0.4 - 1e-9));
+      }
+    });
+  });
+
   group('easeGap', () {
     test('starts at the first reading', () => expect(easeGap(null, 30), 30));
     test('moves 5% of the way each tick', () {
