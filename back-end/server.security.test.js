@@ -1,6 +1,5 @@
-// Security tests for the findings in docs/security.md; each name starts with its finding ID.
-// "fixed" tests guard against regressions. The "expected to fail" group stays red until those
-// findings are fixed; don't delete or loosen them to make the suite green.
+// Regression tests for the fixed findings in docs/security.md; each name starts with its finding ID.
+// Don't delete or loosen them to make the suite green.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -24,7 +23,9 @@ beforeAll((done) => {
     done();
   });
 });
-afterAll((done) => server.close(done));
+afterAll((done) => {
+  server.close(done);
+});
 
 function upload(contents, fields = {}) {
   const form = new FormData();
@@ -51,12 +52,10 @@ describe("SECURITY fixed (regression tests)", () => {
     expect(() => getRoute(file, "05:00")).toThrow(RouteError);
     expect(Date.now() - start).toBeLessThan(250);
   }, 30000);
-});
-
-describe("SECURITY (expected to fail until fixed, see docs/security.md)", () => {
 
   test("H3: a tiny upload can't make the server build a huge response", async () => {
-    // 5 points, 14.4km, slowest pace: ~600 bytes in, 31MB of JSON out (and ~250MB of server memory).
+    // 5 points, 14.4km, slowest pace: ~600 bytes in. Before the fix: 31MB of JSON out (and ~250MB
+    // of server memory); now a point a second, which the app fills in.
     const small = gpx([0, 1, 2, 3, 4].map((i) => trkpt(-27.47 + i * 0.0323, 153)).join(""));
     const res = await upload(small, { pace: "99:59" });
     const body = await res.arrayBuffer();
@@ -64,11 +63,18 @@ describe("SECURITY (expected to fail until fixed, see docs/security.md)", () => 
   }, 60000);
 
   test("H3: uploads with more form fields than the app sends are rejected", async () => {
-    // The app sends pace and elevation. multer has no field-count limit, so 300 x 1MB fields
-    // were held in memory (server RSS 60MB -> 489MB) before the request was rejected.
+    // The app sends pace and elevation. Before the fix multer had no field-count limit, so
+    // 300 x 1MB fields were held in memory (server RSS 60MB -> 489MB) before being rejected.
     const fields = { pace: "05:00" };
     for (let i = 0; i < 50; i++) fields[`junk${i}`] = "x";
     const res = await upload(gpx([0, 1, 2, 3, 4].map((i) => trkpt(-27.47 + i * 0.001, 153)).join("")), fields);
     expect(res.status).toBe(400);
+  });
+
+  // Last: it uses up this address's uploads for the minute.
+  test("H3: one address can't upload more than 30 times a minute", async () => {
+    const statuses = [];
+    for (let i = 0; i < 31; i++) statuses.push((await fetch(`${base}/api/runs/upload`, { method: "POST" })).status);
+    expect(statuses.at(-1)).toBe(429);
   });
 });

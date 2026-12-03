@@ -2,7 +2,9 @@ const { DOMParser } = require("@xmldom/xmldom");
 const fs = require("fs");
 
 const TICK_SECONDS = 0.05; // the app moves the ghost every 50ms
-const MAX_SECONDS = 24 * 60 * 60; // caps the response size (~1.7M points) against hostile GPX
+const MAX_SECONDS = 24 * 60 * 60; // caps the route (~1.7M ticks) against hostile GPX
+const MAX_POINTS = 100000; // a day of 1Hz GPS fits; bounds the work per upload
+const SAMPLE_TICKS = 20; // the response sends every 20th tick (a point a second); the app fills in the rest
 
 /** Bad user input (bad GPX, bad pace). The server turns these into a 400. */
 class RouteError extends Error {}
@@ -47,6 +49,9 @@ function getRoute(filepath, pace = "00:00", elevation = false) {
 // 7 decimals (~1cm) shrinks the JSON ~35%. Not 6: ~10cm steps on 15cm ticks zigzag and add 4-10% to the length.
 const round = (route) => route.map(([lon, lat]) => [Math.round(lon * 1e7) / 1e7, Math.round(lat * 1e7) / 1e7]);
 
+/** Every `step`-th point of a route, plus the last: what the server sends, a `step`-th of the JSON. */
+const sampleRoute = (route, step) => route.filter((_, i) => i % step === 0 || i === route.length - 1);
+
 function checkDuration(seconds) {
   if (!(seconds <= MAX_SECONDS)) throw new RouteError("Route is too long: the ghost would run for over 24 hours");
 }
@@ -79,6 +84,7 @@ function readPoints(filepath) {
     rte && rte.getElementsByTagName("rtept"),
     dom.getElementsByTagName("wpt"),
   ].find((list) => list?.length) ?? [];
+  if (nodes.length > MAX_POINTS) throw new RouteError("GPX file has too many points (over 100,000)");
 
   const child = (node, tag) => node.getElementsByTagName(tag)[0]?.textContent.trim();
   const points = [];
@@ -302,5 +308,7 @@ module.exports = {
   gradeFactor,
   hillSpeeds,
   elevationGain,
+  sampleRoute,
+  SAMPLE_TICKS,
   RouteError,
 };

@@ -181,6 +181,57 @@ void main() {
     );
   });
 
+  group('routeFromJson', () {
+    test('fills in every tick between the server\'s samples', () {
+      // Ticks 0..44 at x = tick: the server sent ticks 0, 20, 40 and the last (44).
+      final route = routeFromJson({
+        'route': [
+          [0, 0],
+          [20, 2],
+          [40, 4],
+          [44, 4.4],
+        ],
+        'step': 20,
+        'ticks': 45,
+      })!;
+      expect(route, hasLength(45));
+      for (var k = 0; k < 45; k++) {
+        expect(route[k][0], closeTo(k, 1e-9));
+        expect(route[k][1], closeTo(k / 10, 1e-9));
+      }
+    });
+
+    test('the last tick on a step, and a single point', () {
+      final route = routeFromJson({
+        'route': [
+          [0, 0],
+          [20, 0],
+        ],
+        'step': 20,
+        'ticks': 21,
+      })!;
+      expect(route, hasLength(21));
+      expect(route[10], [10.0, 0.0]);
+      expect(route.last, [20.0, 0.0]);
+      expect(
+        routeFromJson({
+          'route': [
+            [1, 2],
+          ],
+          'step': 20,
+          'ticks': 1,
+        }),
+        [
+          [1.0, 2.0],
+        ],
+      );
+    });
+
+    test('null without a route (original pace, no timestamps)', () {
+      expect(routeFromJson({'route': null, 'noTimestamps': true}), isNull);
+    });
+  });
+
   // A straight 100m track due north, as [lon, lat] points 1m apart.
   final track = [
     for (var m = 0; m <= 100; m++) [0.0, m * tenMetresLat / 10],

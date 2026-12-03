@@ -110,7 +110,12 @@ void main() {
       },
       () => MockClient(
         (_) async => http.Response(
-          jsonEncode({'route': route, 'noTimestamps': false}),
+          jsonEncode({
+            'route': route,
+            'step': 1,
+            'ticks': route.length,
+            'noTimestamps': false,
+          }),
           200,
         ),
       ),
@@ -175,7 +180,12 @@ void main() {
       },
       () => MockClient(
         (_) async => http.Response(
-          jsonEncode({'route': route, 'noTimestamps': false}),
+          jsonEncode({
+            'route': route,
+            'step': 1,
+            'ticks': route.length,
+            'noTimestamps': false,
+          }),
           200,
         ),
       ),
@@ -217,7 +227,12 @@ void main() {
         },
         () => MockClient(
           (_) async => http.Response(
-            jsonEncode({'route': route, 'noTimestamps': false}),
+            jsonEncode({
+              'route': route,
+              'step': 1,
+              'ticks': route.length,
+              'noTimestamps': false,
+            }),
             200,
           ),
         ),

@@ -78,6 +78,34 @@ List<List<double>> toPoints(List<dynamic> raw) => [
     [for (final n in point as List) (n as num).toDouble()],
 ];
 
+/// The ghost's route, a point per [tick], from the server's response. It sends every `step`-th
+/// tick plus the last of `ticks` (a 20th of the JSON); the ticks between are filled in on
+/// straight lines. Null when there's no route (original pace without timestamps).
+List<List<double>>? routeFromJson(Map<String, dynamic> body) {
+  if (body case {
+    'route': final List raw,
+    'step': final int step,
+    'ticks': final int ticks,
+  }) {
+    final samples = toPoints(raw);
+    final route = <List<double>>[];
+    for (var k = 0; k < ticks; k++) {
+      final i =
+          k ~/
+          step; // samples[i] is tick i * step; the last sample is the last tick
+      if (i + 1 >= samples.length) {
+        route.add(samples.last);
+        continue;
+      }
+      final a = samples[i], b = samples[i + 1];
+      final t = (k - i * step) / (min((i + 1) * step, ticks - 1) - i * step);
+      route.add([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+    return route;
+  }
+  return null;
+}
+
 /// Metres between the runner at ([lat], [lon]) and a `[lon, lat]` point.
 double metresTo(double lat, double lon, List<double> p) {
   final d = displacement(

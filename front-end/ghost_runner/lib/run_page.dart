@@ -1009,9 +1009,9 @@ class _ResultsPageState extends State<ResultsPage> {
             '',
           );
           if (response.statusCode != 200) return null;
-          final route =
-              (jsonDecode(response.body) as Map<String, dynamic>)['route'];
-          return route is List ? toPoints(route) : null;
+          return routeFromJson(
+            jsonDecode(response.body) as Map<String, dynamic>,
+          );
         },
       );
     } catch (e) {

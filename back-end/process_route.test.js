@@ -11,6 +11,7 @@ const {
   gradeFactor,
   hillSpeeds,
   elevationGain,
+  sampleRoute,
   RouteError,
 } = require("./process_route");
 
@@ -350,10 +351,27 @@ describe("getRoute", () => {
     expect(() => getRoute(writeFile(contents), "05:00")).toThrow(RouteError);
   });
 
+  test("rejects a file with over 100,000 points (bounds the work per upload)", () => {
+    const many = writeFile(gpxFile(`<wpt lat="0" lon="0"/>`.repeat(100001)));
+    expect(() => getRoute(many, "05:00")).toThrow(/too many points/);
+  });
+
   test("rejects a route that would take over a day (huge output)", () => {
     const years = [0, 1, 2, 3, 4].map((i) => [0, i * 0.001, `${2000 + i}-01-01T00:00:00Z`]);
     expect(() => getRoute(writeGpx(years), "00:00")).toThrow(/long/);
     const far = [0, 1, 2, 3, 4].map((i) => [i * 10, 0]); // ~4400km
     expect(() => getRoute(writeGpx(far), "05:00")).toThrow(/long/);
+  });
+});
+
+describe("sampleRoute", () => {
+  test("keeps every step-th point and the last", () => {
+    const route = Array.from({ length: 45 }, (_, i) => [i, 0]);
+    expect(sampleRoute(route, 20)).toStrictEqual([[0, 0], [20, 0], [40, 0], [44, 0]]);
+  });
+
+  test("doesn't repeat the last point when it falls on a step", () => {
+    const route = Array.from({ length: 41 }, (_, i) => [i, 0]);
+    expect(sampleRoute(route, 20)).toStrictEqual([[0, 0], [20, 0], [40, 0]]);
   });
 });

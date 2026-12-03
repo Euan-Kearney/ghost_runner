@@ -30,6 +30,12 @@ test("returns a route for a valid upload", async () => {
   expect(body.route.length).toBeGreaterThan(100);
 });
 
+test("sends every step-th tick plus the last, with the tick count, for the app to fill in", async () => {
+  const body = await (await upload("run.gpx", gpx, { pace: "05:00" })).json();
+  expect(body.step).toBe(20);
+  expect(body.route.length).toBe(Math.ceil((body.ticks - 1) / body.step) + 1);
+});
+
 test("defaults to the original pace when no pace is sent", async () => {
   const res = await upload("run.gpx", gpx);
   expect(res.status).toBe(200);

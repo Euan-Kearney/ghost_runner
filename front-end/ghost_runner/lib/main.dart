@@ -369,7 +369,7 @@ class _UploadPageState extends State<UploadPage> {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode == 200) {
         // null: original pace without timestamps, the user must enter a pace.
-        if (body['route'] case final List r) route = toPoints(r);
+        route = routeFromJson(body);
         noElevation = body['noElevation'] == true;
         noTimestamps = body['noTimestamps'] == true;
         elevationGain = body['elevationGain'] as num?;
