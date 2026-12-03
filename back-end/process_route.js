@@ -31,7 +31,9 @@ function getRoute(filepath, pace = "00:00", elevation = false) {
 
   if (!pace || pace === "00:00") {
     if (!seconds) return { route: null, ...flags };
-    checkDuration(seconds[seconds.length - 1]);
+    // interpolateRoute makes ticks for every forward gap (backward ones are skipped), so count those,
+    // not last - first: a jump forward then back would otherwise slip past the cap.
+    checkDuration(seconds.reduce((sum, s, i) => sum + Math.max(0, s - (seconds[i - 1] ?? s)), 0));
     return { route: round(smoothRoute(interpolateRoute(points, seconds, TICK_SECONDS))), ...flags };
   }
   const speed = parseSpeed(pace);
@@ -93,7 +95,8 @@ function readPoints(filepath) {
 
 /** A latitude (limit 90) or longitude (limit 180) attribute, or a RouteError. */
 function parseCoordinate(text, limit) {
-  const value = /^\s*[-+]?(\d+\.?\d*|\.\d+)\s*$/.test(text) ? Number(text) : NaN;
+  // Unambiguous (digits, then an optional "." and more), so it's linear: \d+\.?\d* backtracked quadratically.
+  const value = /^\s*[-+]?(?:\d+(?:\.\d*)?|\.\d+)\s*$/.test(text) ? Number(text) : NaN;
   if (!(Math.abs(value) <= limit)) throw new RouteError("GPX file has an invalid coordinate");
   return value;
 }
